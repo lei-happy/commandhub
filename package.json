@@ -4,6 +4,7 @@
   "description": "开发命令工作台：本地命令库、历史检索与真实 PowerShell 终端",
   "main": "./out/main/index.js",
   "author": "CommandHub",
+  "license": "MIT",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
