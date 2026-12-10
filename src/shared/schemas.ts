@@ -125,7 +125,7 @@ export const settingsSchema = z.object({
     .transform((value) => (value && value.trim().length > 0 ? value.trim() : null)),
   openAtLogin: z.boolean().default(false),
   skipRunHint: z.boolean().default(false),
-  locale: z.literal('zh-CN')
+  locale: z.enum(['system', 'zh-CN', 'en'])
 })
 
 export const terminalRenameSchema = z.object({

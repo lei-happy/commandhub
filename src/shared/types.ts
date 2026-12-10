@@ -4,6 +4,7 @@ export type CommandType = 'single' | 'script'
 export type RiskLevel = 'normal' | 'caution' | 'danger'
 export type ProjectKind = 'project' | 'general'
 export type ThemeMode = 'system' | 'light' | 'dark'
+export type LocaleSetting = 'system' | 'zh-CN' | 'en'
 export type TerminalTheme = 'dark' | 'light'
 export type PreferredShell = 'auto' | ShellKind
 export type SessionState = 'starting' | 'idle' | 'running' | 'unknown' | 'exited' | 'failed'
@@ -171,7 +172,7 @@ export interface Settings {
   shellPath: string | null
   openAtLogin: boolean
   skipRunHint: boolean
-  locale: 'zh-CN'
+  locale: LocaleSetting
 }
 
 export interface ShellInstall {

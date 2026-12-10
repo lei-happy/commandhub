@@ -1,5 +1,7 @@
 # CommandHub
 
+[English](README.en.md)
+
 让每条开发命令都能被找到、复用和执行。
 
 CommandHub 是一款 Windows 桌面应用。它把项目命令库、历史检索和真实的 PowerShell 终端放在一起：按项目整理常用命令，用中文名称或命令正文搜出来，再送进应用自己打开的终端里执行。

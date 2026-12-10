@@ -212,7 +212,7 @@ export class ExecutionService {
       status: 'unknown',
       exitCode: null,
       output: null,
-      message: '已填入终端，没有回车，也没有记为执行。'
+      message: 'msgFilled'
     }
   }
 
@@ -240,7 +240,7 @@ export class ExecutionService {
       status: 'running',
       exitCode: null,
       output: null,
-      message: '已发送到终端。退出码要等命令结束后才能确认。'
+      message: 'msgSent'
     }
   }
 
@@ -269,7 +269,7 @@ export class ExecutionService {
         status: 'unknown',
         exitCode: null,
         output: null,
-        message: '新终端没有进入预期目录，命令没有发送。'
+        message: 'msgWrongDir'
       }
     }
     const invocation = this.invocationLine(stored.body)
@@ -281,7 +281,7 @@ export class ExecutionService {
       status: 'running',
       exitCode: null,
       output: null,
-      message: '已在新终端发送命令。'
+      message: 'msgSentNew'
     }
   }
 
@@ -313,7 +313,7 @@ export class ExecutionService {
           status: 'failed',
           exitCode: null,
           output,
-          message: '独立进程启动失败。环境没有写回终端。'
+          message: 'msgSubprocessFailed'
         })
       })
       child.on('close', (code) => {
@@ -326,7 +326,7 @@ export class ExecutionService {
           status,
           exitCode: code,
           output: output.slice(0, OUTPUT_LIMIT),
-          message: '独立进程已结束。这次执行的环境不会回到交互式终端。'
+          message: 'msgSubprocessDone'
         })
       })
     })

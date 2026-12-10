@@ -10,7 +10,7 @@ import { applyLoginItem } from './loginItem'
 import { getSettings } from './services/settingsService'
 import { runSmoke } from './smoke'
 import { SessionManager } from './terminal/sessionManager'
-import { createTray, showWindow } from './tray'
+import { applyTrayLocale, createTray, showWindow } from './tray'
 import { createMainWindow } from './window'
 
 const smoke = process.argv.includes('--smoke')
@@ -29,6 +29,7 @@ let mainWindow: BrowserWindow | null = null
 let database: AppDatabase | null = null
 let sessions: SessionManager | null = null
 let allowQuit = false
+let tray: ReturnType<typeof createTray> | null = null
 
 app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.commandhub.desktop')
@@ -70,11 +71,12 @@ app.whenReady().then(async () => {
     event.preventDefault()
     mainWindow?.hide()
   })
-  createTray(
+  tray = createTray(
     () => mainWindow,
     () => {
       app.quit()
-    }
+    },
+    settings.locale
   )
   registerIpc({
     getDb: () => {
@@ -92,6 +94,18 @@ app.whenReady().then(async () => {
     execution,
     getWindow: () => mainWindow,
     version: app.getVersion(),
+    setLocale: (locale) => {
+      if (tray) {
+        applyTrayLocale(
+          tray,
+          locale,
+          () => mainWindow,
+          () => {
+            app.quit()
+          }
+        )
+      }
+    },
     decideQuit: (quit) => {
       if (!quit) {
         return
@@ -134,7 +148,9 @@ app.on('before-quit', (event) => {
   }
   event.preventDefault()
   showWindow(() => mainWindow)
-  mainWindow?.webContents.send('app:confirm-quit', busy)
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('app:confirm-quit', busy)
+  }
 })
 
 app.on('window-all-closed', () => {

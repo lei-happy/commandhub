@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import { i18n } from '../locales/i18n'
+import { displayShellLabel, errorText } from '../locales/text'
 import type {
   AppInfo,
   CommandDetail,
@@ -25,7 +27,7 @@ const defaultSettings: Settings = {
   shellPath: null,
   openAtLogin: false,
   skipRunHint: false,
-  locale: 'zh-CN'
+  locale: 'system'
 }
 
 export const useWorkspace = defineStore('workspace', () => {
@@ -35,7 +37,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const query = ref('')
   const sort = ref<SortMode>('relevance')
   const commands = ref<CommandSummary[]>([])
-  const sortLabel = ref('最近更新')
+  const sortLabel = ref('msgReady')
   const selectedId = ref<string | null>(null)
   const detail = ref<CommandDetail | null>(null)
   const sessions = ref<SessionInfo[]>([])
@@ -50,7 +52,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const detailOpen = ref(false)
   const terminalCollapsed = ref(false)
   const terminalHeight = ref(280)
-  const message = ref('就绪')
+  const message = ref('msgReady')
   const plan = ref<ExecutionPlan | null>(null)
   const planAcks = ref({ danger: false, cwdMismatch: false, manualIdle: false })
   const runResult = ref<ExecutionResult | null>(null)
@@ -70,13 +72,12 @@ export const useWorkspace = defineStore('workspace', () => {
         )
       : null
     if (selected) {
-      return selected.label
+      return displayShellLabel(selected.label)
     }
-    return (
+    const fallback =
       installs.find((item) => item.kind === 'pwsh')?.label ??
-      installs.find((item) => item.kind === 'powershell')?.label ??
-      '未找到 PowerShell'
-    )
+      installs.find((item) => item.kind === 'powershell')?.label
+    return fallback ? displayShellLabel(fallback) : i18n.global.t('shellMissing')
   })
 
   async function boot(): Promise<void> {
@@ -121,7 +122,7 @@ export const useWorkspace = defineStore('workspace', () => {
     }
     const result = await window.commandhub.commands.search(search)
     if (!result.ok) {
-      message.value = result.error.message
+      message.value = errorText(result.error)
       return
     }
     commands.value = result.data.items
@@ -147,12 +148,12 @@ export const useWorkspace = defineStore('workspace', () => {
   async function saveCommand(input: CommandInput): Promise<void> {
     const result = await window.commandhub.commands.save(input)
     if (!result.ok) {
-      message.value = result.error.message
+      message.value = errorText(result.error)
       return
     }
     detail.value = result.data
     selectedId.value = result.data.id
-    message.value = '命令已保存'
+    message.value = 'msgCommandSaved'
     await refreshCommands()
   }
 
@@ -178,7 +179,7 @@ export const useWorkspace = defineStore('workspace', () => {
       rows: 30
     })
     if (!result.ok) {
-      message.value = result.error.message
+      message.value = errorText(result.error)
       return
     }
     upsertSession(result.data)
@@ -190,7 +191,7 @@ export const useWorkspace = defineStore('workspace', () => {
     const mode = activeSessionId.value ? 'run-session' : 'new-session'
     if (mode === 'new-session') {
       terminalCollapsed.value = false
-      message.value = '正在新建终端并运行'
+      message.value = 'msgStartingTerminal'
     }
     const result = await window.commandhub.execution.prepare({
       mode,
@@ -202,7 +203,7 @@ export const useWorkspace = defineStore('workspace', () => {
       shell: command.shellType
     })
     if (!result.ok) {
-      message.value = result.error.message
+      message.value = errorText(result.error)
       return
     }
     const routine =
@@ -212,8 +213,12 @@ export const useWorkspace = defineStore('workspace', () => {
       result.data.commandType === 'single' &&
       (mode === 'new-session' || result.data.sessionState === 'idle')
     if (routine) {
-      message.value = mode === 'new-session' ? '正在新建终端并运行' : '正在运行'
-      await finishExecution(result.data.id, { danger: false, cwdMismatch: false, manualIdle: false })
+      message.value = mode === 'new-session' ? 'msgStartingTerminal' : 'msgRunning'
+      await finishExecution(result.data.id, {
+        danger: false,
+        cwdMismatch: false,
+        manualIdle: false
+      })
       return
     }
     plan.value = result.data
@@ -231,7 +236,7 @@ export const useWorkspace = defineStore('workspace', () => {
       shell: detail.value?.shellType ?? null
     })
     if (!result.ok) {
-      message.value = result.error.message
+      message.value = errorText(result.error)
       return
     }
     plan.value = result.data
@@ -244,8 +249,9 @@ export const useWorkspace = defineStore('workspace', () => {
   ): Promise<string | null> {
     const result = await window.commandhub.execution.execute({ planId, ...acks })
     if (!result.ok) {
-      message.value = result.error.message
-      return result.error.message
+      const text = errorText(result.error)
+      message.value = text
+      return text
     }
     runResult.value = result.data
     message.value = result.data.message
@@ -257,7 +263,7 @@ export const useWorkspace = defineStore('workspace', () => {
 
   async function confirmPlan(): Promise<string | null> {
     if (!plan.value) {
-      return '没有可确认的操作'
+      return i18n.global.t('msgNothingToConfirm')
     }
     const error = await finishExecution(plan.value.id, { ...planAcks.value })
     if (!error) {

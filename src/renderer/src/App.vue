@@ -9,10 +9,12 @@ import TerminalDock from './components/TerminalDock.vue'
 import EmptyState from './components/EmptyState.vue'
 import Icon from './components/Icon.vue'
 import appIcon from './assets/app-icon.png'
+import { GENERAL_PROJECT_ID } from '@shared/constants'
+import { applyLocale, displayShellLabel, errorText } from './locales/text'
 import { useWorkspace } from './stores/workspace'
 import type { CommandInput, CommandSummary, HistoryPreview, Project } from '@shared/types'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const store = useWorkspace()
 const draft = reactive<CommandInput>({
   projectId: '',
@@ -46,38 +48,50 @@ watch(
     planError.value = ''
   }
 )
-const pendingDelete = ref<{ kind: 'command' | 'project'; id: string; name: string } | null>(null)
+const pendingDelete = ref<{
+  kind: 'command' | 'project' | 'history'
+  id: string
+  name: string
+} | null>(null)
 const contextMenu = ref<{ x: number; y: number; kind: 'history' | 'command'; id: string } | null>(
   null
 )
 const clearHistoryOpen = ref(false)
 const projectColors = ['#0067c0', '#0f7b0f', '#c42b1c', '#9a4bd8', '#ca5010', '#038387', '#4c4a48']
-const sortOptions = [
-  { value: 'relevance', label: '相关度' },
-  { value: 'updated', label: '最近更新' },
-  { value: 'lastUsed', label: '最近使用' },
-  { value: 'useCount', label: '使用次数' },
-  { value: 'title', label: '标题' }
-]
-const shellOptions = [
-  { value: 'pwsh', label: 'PowerShell 7' },
-  { value: 'powershell', label: 'Windows PowerShell 5.1' }
-]
-const commandShellOptions = [{ value: 'inherit', label: '继承项目' }, ...shellOptions]
-const riskOptions = [
-  { value: 'normal', label: '普通' },
-  { value: 'caution', label: '需留意' },
-  { value: 'danger', label: '高风险' }
-]
-const themeOptions = [
-  { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' }
-]
-const terminalThemeOptions = [
-  { value: 'dark', label: '深色' },
-  { value: 'light', label: '浅色' }
-]
+const sortOptions = computed(() => [
+  { value: 'relevance', label: t('sortRelevance') },
+  { value: 'updated', label: t('sortUpdated') },
+  { value: 'lastUsed', label: t('sortLastUsed') },
+  { value: 'useCount', label: t('sortUseCount') },
+  { value: 'title', label: t('sortTitle') }
+])
+const shellOptions = computed(() => [
+  { value: 'pwsh' as const, label: t('shellPwsh') },
+  { value: 'powershell' as const, label: t('shellWindows') }
+])
+const commandShellOptions = computed(() => [
+  { value: 'inherit', label: t('shellInherit') },
+  ...shellOptions.value
+])
+const riskOptions = computed(() => [
+  { value: 'normal', label: t('riskNormal') },
+  { value: 'caution', label: t('riskCaution') },
+  { value: 'danger', label: t('riskDanger') }
+])
+const themeOptions = computed(() => [
+  { value: 'system', label: t('themeSystem') },
+  { value: 'light', label: t('themeLight') },
+  { value: 'dark', label: t('themeDark') }
+])
+const terminalThemeOptions = computed(() => [
+  { value: 'dark', label: t('themeDark') },
+  { value: 'light', label: t('themeLight') }
+])
+const localeOptions = computed(() => [
+  { value: 'system', label: t('localeSystem') },
+  { value: 'zh-CN', label: '中文' },
+  { value: 'en', label: 'English' }
+])
 const shellChoice = computed({
   get(): string {
     const selected = store.settings.shellPath
@@ -98,8 +112,11 @@ const shellChoice = computed({
   }
 })
 const shellChoiceOptions = computed(() => [
-  { value: '', label: '自动（优先较新的 PowerShell 7）' },
-  ...store.shells.installs.map((item) => ({ value: item.path, label: item.label }))
+  { value: '', label: t('shellAuto') },
+  ...store.shells.installs.map((item) => ({
+    value: item.path,
+    label: displayShellLabel(item.label)
+  }))
 ])
 const paletteQuery = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
@@ -223,16 +240,18 @@ watch(
       store.settings.theme,
       store.settings.terminalTheme,
       store.settings.openAtLogin,
-      store.settings.noProfile
+      store.settings.noProfile,
+      store.settings.locale
     ] as const,
   async () => {
+    applyLocale(store.settings.locale)
     store.applyTheme()
     if (!settingsReady) {
       return
     }
     const result = await window.commandhub.settings.update({ ...store.settings })
     if (!result.ok) {
-      store.message = result.error.message
+      store.message = errorText(result.error)
     }
   }
 )
@@ -245,14 +264,25 @@ function closeContextMenu(): void {
   contextMenu.value = null
 }
 
-async function deleteHistoryItem(): Promise<void> {
-  const id = contextMenu.value?.kind === 'history' ? contextMenu.value.id : null
+function askContextDelete(): void {
+  const menu = contextMenu.value
   contextMenu.value = null
-  if (!id) {
+  if (!menu) {
     return
   }
+  if (menu.kind === 'command') {
+    const item = store.commands.find((command) => command.id === menu.id)
+    pendingDelete.value = { kind: 'command', id: menu.id, name: item?.title ?? t('thisCommand') }
+    return
+  }
+  const item = store.history.find((entry) => entry.id === menu.id)
+  const line = item?.body.split(/\r?\n/).find((part) => part.trim()) ?? t('thisEntry')
+  pendingDelete.value = { kind: 'history', id: menu.id, name: line.slice(0, 40) }
+}
+
+async function deleteHistoryItem(id: string): Promise<void> {
   const result = await window.commandhub.history.delete([id])
-  store.message = result.ok ? '已删除这条历史' : result.error.message
+  store.message = result.ok ? 'msgHistoryDeleted' : errorText(result.error)
   if (result.ok) {
     await store.refreshHistory()
   }
@@ -261,7 +291,9 @@ async function deleteHistoryItem(): Promise<void> {
 async function clearAllHistory(): Promise<void> {
   clearHistoryOpen.value = false
   const result = await window.commandhub.history.clear('all')
-  store.message = result.ok ? `已清除 ${result.data} 条历史` : result.error.message
+  store.message = result.ok
+    ? t('msgHistoryCleared', { count: result.data })
+    : errorText(result.error)
   if (result.ok) {
     await store.refreshHistory()
   }
@@ -269,6 +301,7 @@ async function clearAllHistory(): Promise<void> {
 
 onMounted(async () => {
   await store.boot()
+  applyLocale(store.settings.locale)
   store.applyTheme()
   settingsReady = true
   window.addEventListener('keydown', onKey)
@@ -288,15 +321,15 @@ onBeforeUnmount(() => {
 function pageTitle(): string {
   switch (store.scope) {
     case 'all':
-      return '全部命令'
+      return t('allCommands')
     case 'favorites':
-      return '收藏'
+      return t('favorites')
     case 'recent':
-      return '最近使用'
+      return t('recent')
     case 'history':
-      return '历史记录'
+      return t('history')
     case 'project':
-      return store.activeProject?.name ?? '项目'
+      return projectLabel(store.activeProject)
     default: {
       const neverScope: never = store.scope
       return neverScope
@@ -306,9 +339,82 @@ function pageTitle(): string {
 
 function pageSubtitle(): string {
   if (store.scope === 'history') {
-    return `共 ${store.history.length} 条 · 记录每次终端执行与工作目录`
+    return t('historySubtitle', { count: store.history.length })
   }
-  return `排序：${store.sortLabel} · 共 ${store.commands.length} 条命令`
+  return t('commandSubtitle', { sort: sortText(), count: store.commands.length })
+}
+
+function sortText(): string {
+  if (store.query && store.sort === 'relevance') {
+    return t('sortRelevanceDetail')
+  }
+  switch (store.sort) {
+    case 'relevance':
+      return t('sortRelevance')
+    case 'updated':
+      return t('sortUpdated')
+    case 'lastUsed':
+      return t('sortLastUsed')
+    case 'useCount':
+      return t('sortUseCount')
+    case 'title':
+      return t('sortTitle')
+    default: {
+      const neverSort: never = store.sort
+      return neverSort
+    }
+  }
+}
+
+function historyProject(item: { projectId: string | null; projectName: string | null }): string {
+  if (!item.projectName) {
+    return t('unknown')
+  }
+  if (item.projectId === GENERAL_PROJECT_ID) {
+    return t('general')
+  }
+  return item.projectName
+}
+
+function projectLabel(
+  project:
+    { kind?: string; projectKind?: string; name?: string; projectName?: string } | null | undefined
+): string {
+  if (!project) {
+    return t('project')
+  }
+  const kind = project.kind ?? project.projectKind
+  const name = project.name ?? project.projectName ?? ''
+  return kind === 'general' ? t('general') : name || t('project')
+}
+
+function statusText(): string {
+  return te(store.message) ? t(store.message) : store.message
+}
+
+function reasonText(reason: string): string {
+  return te(reason) ? t(reason) : reason
+}
+
+function planNoteText(): string {
+  const plan = store.plan
+  if (!plan) {
+    return ''
+  }
+  switch (plan.mode) {
+    case 'fill':
+      return t('planFill')
+    case 'new-session':
+      return t('planNewSession')
+    case 'run-subprocess':
+      return t('planSubprocess')
+    case 'run-session':
+      return plan.commandType === 'script' ? t('planScript') : t('planRun')
+    default: {
+      const neverMode: never = plan.mode
+      return neverMode
+    }
+  }
 }
 
 function selectScope(scope: typeof store.scope, id: string | null = null): void {
@@ -342,15 +448,10 @@ async function saveDraft(): Promise<void> {
   await store.saveCommand({ ...draft, tags: [...draft.tags] })
 }
 
-async function deleteCommandItem(): Promise<void> {
-  const id = contextMenu.value?.kind === 'command' ? contextMenu.value.id : null
-  contextMenu.value = null
-  if (!id) {
-    return
-  }
+async function deleteCommandItem(id: string): Promise<void> {
   const result = await window.commandhub.commands.delete(id)
   if (!result.ok) {
-    store.message = result.error.message
+    store.message = errorText(result.error)
     return
   }
   if (draft.id === id) {
@@ -359,7 +460,7 @@ async function deleteCommandItem(): Promise<void> {
     store.detail = null
     store.selectedId = null
   }
-  store.message = '命令已删除'
+  store.message = 'msgCommandDeleted'
   await store.refreshCommands()
 }
 
@@ -371,15 +472,61 @@ function askDeleteProject(): void {
   pendingDelete.value = { kind: 'project', id: project.id, name: project.name }
 }
 
+function deleteDialogTitle(): string {
+  switch (pendingDelete.value?.kind) {
+    case 'project':
+      return t('deleteProject')
+    case 'command':
+      return t('deleteThisCommand')
+    case 'history':
+      return t('deleteThisHistory')
+    default:
+      return t('delete')
+  }
+}
+
+function deleteDialogMessage(): string {
+  const target = pendingDelete.value
+  if (!target) {
+    return ''
+  }
+  switch (target.kind) {
+    case 'project':
+      return t('deleteProjectBody', { name: target.name })
+    case 'command':
+      return t('deleteCommandBody', { name: target.name })
+    case 'history':
+      return t('deleteHistoryBody', { name: target.name })
+    default: {
+      const neverKind: never = target.kind
+      return neverKind
+    }
+  }
+}
+
 async function confirmDelete(): Promise<void> {
   const target = pendingDelete.value
   if (!target) {
     return
   }
   pendingDelete.value = null
+  switch (target.kind) {
+    case 'command':
+      await deleteCommandItem(target.id)
+      return
+    case 'history':
+      await deleteHistoryItem(target.id)
+      return
+    case 'project':
+      break
+    default: {
+      const neverKind: never = target.kind
+      return neverKind
+    }
+  }
   const result = await window.commandhub.projects.delete(target.id)
   if (!result.ok) {
-    store.message = result.error.message
+    store.message = errorText(result.error)
     return
   }
   if (store.projectId === target.id) {
@@ -395,13 +542,13 @@ async function confirmDelete(): Promise<void> {
   if (listed.ok) {
     store.projects = listed.data
   }
-  store.message = '项目已删除'
+  store.message = 'msgProjectDeleted'
   await store.refreshCommands()
 }
 
 async function copyBody(): Promise<void> {
   await navigator.clipboard.writeText(draft.body)
-  store.message = '已复制，没有执行'
+  store.message = 'msgCopied'
 }
 
 function openProjectForm(project?: Project): void {
@@ -435,7 +582,7 @@ async function saveProject(): Promise<void> {
     ? await window.commandhub.projects.update({ ...payload, id: projectForm.id })
     : await window.commandhub.projects.create(payload)
   if (!result.ok) {
-    store.message = result.error.message
+    store.message = errorText(result.error)
     return
   }
   projectOpen.value = false
@@ -453,8 +600,8 @@ function pickPalette(id: string): void {
 
 function useHistory(item: { body: string; projectId: string | null }): void {
   draft.body = item.body
-  const firstLine = item.body.split('\n')[0] ?? '历史命令'
-  draft.title = firstLine.slice(0, 40) || '历史命令'
+  const firstLine = item.body.split('\n')[0] ?? t('msgHistoryCommand')
+  draft.title = firstLine.slice(0, 40) || t('msgHistoryCommand')
   draft.projectId = item.projectId || store.projects[0]?.id || ''
   store.detailOpen = true
 }
@@ -466,7 +613,7 @@ async function importHistory(): Promise<void> {
   }
   const preview = await window.commandhub.history.preview(picked.data)
   if (!preview.ok) {
-    store.message = preview.error.message
+    store.message = errorText(preview.error)
     return
   }
   historyPath.value = picked.data
@@ -477,8 +624,11 @@ async function confirmHistoryImport(mode: 'all' | 'skip-sensitive' | 'redact'): 
   const imported = await window.commandhub.history.import(historyPath.value, mode)
   historyPreview.value = null
   store.message = imported.ok
-    ? `导入 ${imported.data.inserted} 条，跳过或折叠 ${imported.data.skipped} 条`
-    : imported.error.message
+    ? t('msgHistoryImported', {
+        inserted: imported.data.inserted,
+        skipped: imported.data.skipped
+      })
+    : errorText(imported.error)
   await store.refreshHistory()
 }
 
@@ -492,7 +642,7 @@ async function continuePlan(): Promise<void> {
     store.settings.skipRunHint = true
     const saved = await window.commandhub.settings.update({ ...store.settings })
     if (!saved.ok) {
-      store.message = saved.error.message
+      store.message = errorText(saved.error)
     }
   }
   skipRunHintChecked.value = false
@@ -509,20 +659,20 @@ async function cancelPlan(): Promise<void> {
 async function saveSettings(): Promise<void> {
   const result = await window.commandhub.settings.update({ ...store.settings })
   if (!result.ok) {
-    store.message = result.error.message
+    store.message = errorText(result.error)
     return
   }
   store.settings = result.data
   store.applyTheme()
   settingsOpen.value = false
-  store.message = '设置已保存'
+  store.message = 'msgSettingsSaved'
 }
 
 async function exportBackup(): Promise<void> {
   const picked = await window.commandhub.dialogs.file('save-backup')
   if (picked.ok && picked.data) {
     const result = await window.commandhub.backup.exportDatabase(picked.data)
-    store.message = result.ok ? '数据库已备份' : result.error.message
+    store.message = result.ok ? 'msgBackupSaved' : errorText(result.error)
   }
 }
 
@@ -532,7 +682,7 @@ async function archiveCurrentProject(): Promise<void> {
   }
   const result = await window.commandhub.projects.archive(projectForm.id, true)
   projectOpen.value = false
-  store.message = result.ok ? '项目已归档' : result.error.message
+  store.message = result.ok ? 'msgProjectArchived' : errorText(result.error)
   const listed = await window.commandhub.projects.list(false)
   if (listed.ok) {
     store.projects = listed.data
@@ -552,7 +702,7 @@ async function exportTransfer(): Promise<void> {
     return
   }
   const result = await window.commandhub.transfer.exportJson(picked.data, false, false)
-  store.message = result.ok ? '已导出项目和命令，默认不包含历史' : result.error.message
+  store.message = result.ok ? 'msgExported' : errorText(result.error)
 }
 
 async function importTransfer(): Promise<void> {
@@ -562,13 +712,13 @@ async function importTransfer(): Promise<void> {
   }
   const preview = await window.commandhub.transfer.preview(picked.data)
   if (!preview.ok) {
-    store.message = preview.error.message
+    store.message = errorText(preview.error)
     return
   }
   const result = await window.commandhub.transfer.importJson(picked.data, 'skip', false, false)
   store.message = result.ok
-    ? `导入完成：项目 ${result.data.projects}，命令 ${result.data.commands}`
-    : result.error.message
+    ? t('msgImported', { projects: result.data.projects, commands: result.data.commands })
+    : errorText(result.error)
   if (result.ok) {
     await store.boot()
   }
@@ -580,7 +730,7 @@ async function restoreBackup(): Promise<void> {
     return
   }
   const result = await window.commandhub.backup.restore(picked.data)
-  store.message = result.ok ? '已恢复，正在重新加载' : result.error.message
+  store.message = result.ok ? 'msgRestored' : errorText(result.error)
   if (result.ok) {
     await store.boot()
   }
@@ -608,8 +758,8 @@ async function restoreBackup(): Promise<void> {
     </header>
     <div class="workspace">
       <aside class="nav" :class="{ collapsed: store.navCollapsed }">
-        <nav aria-label="工作台">
-          <div class="nav-label">工作台</div>
+        <nav :aria-label="t('workbench')">
+          <div class="nav-label">{{ t('workbench') }}</div>
           <button
             class="nav-item"
             :class="{ active: store.scope === 'all' }"
@@ -643,7 +793,7 @@ async function restoreBackup(): Promise<void> {
             {{ t('history') }}
           </button>
         </nav>
-        <nav aria-label="项目空间">
+        <nav :aria-label="t('projects')">
           <div class="nav-label">{{ t('projects') }}</div>
           <button
             v-for="project in store.projects"
@@ -654,7 +804,7 @@ async function restoreBackup(): Promise<void> {
             @dblclick="openProjectForm(project)"
           >
             <Icon name="folder" :size="18" :style="{ color: project.color }" />
-            <span class="nav-name">{{ project.name }}</span>
+            <span class="nav-name">{{ projectLabel(project) }}</span>
           </button>
           <button class="text-btn" @click="openProjectForm()">
             <Icon name="create_new_folder" :size="18" />
@@ -673,16 +823,16 @@ async function restoreBackup(): Promise<void> {
                 </div>
                 <div class="list-head">
                   <label v-if="store.scope !== 'history'" class="search-field">
-                    <span class="sr-only">搜索命令</span>
+                    <span class="sr-only">{{ t('search') }}</span>
                     <Icon name="search" :size="16" />
-                    <input v-model="store.query" placeholder="搜索标题、标签、项目或命令" />
+                    <input v-model="store.query" :placeholder="t('searchCommands')" />
                   </label>
                   <label v-else class="search-field narrow">
-                    <span class="sr-only">搜索历史</span>
+                    <span class="sr-only">{{ t('searchHistory') }}</span>
                     <Icon name="search" :size="16" />
                     <input
                       v-model="store.historyQuery"
-                      placeholder="搜索历史"
+                      :placeholder="t('searchHistory')"
                       @input="store.refreshHistory()"
                     />
                   </label>
@@ -697,7 +847,7 @@ async function restoreBackup(): Promise<void> {
                   </button>
                   <button v-if="store.scope === 'history'" class="ghost" @click="importHistory">
                     <Icon name="upload" :size="16" />
-                    导入历史
+                    {{ t('importHistory') }}
                   </button>
                   <button
                     v-if="store.scope === 'history'"
@@ -706,7 +856,7 @@ async function restoreBackup(): Promise<void> {
                     @click="clearHistoryOpen = true"
                   >
                     <Icon name="delete_sweep" :size="16" />
-                    清空历史
+                    {{ t('clearHistory') }}
                   </button>
                 </div>
               </div>
@@ -714,12 +864,14 @@ async function restoreBackup(): Promise<void> {
                 <div class="project-card">
                   <div class="project-facts">
                     <div class="project-fact">
-                      <span>说明</span>
-                      <p>{{ store.activeProject.description || '还没有填写说明' }}</p>
+                      <span>{{ t('description') }}</span>
+                      <p>{{ store.activeProject.description || t('noDescription') }}</p>
                     </div>
                     <div class="project-fact">
-                      <span>目录</span>
-                      <p class="mono">{{ store.activeProject.rootPath || '不绑定目录' }}</p>
+                      <span>{{ t('directory') }}</span>
+                      <p class="mono">
+                        {{ store.activeProject.rootPath || t('unboundDirectory') }}
+                      </p>
                     </div>
                   </div>
                   <div class="actions">
@@ -729,7 +881,7 @@ async function restoreBackup(): Promise<void> {
                       @click="openProjectForm(store.activeProject)"
                     >
                       <Icon name="edit" :size="16" />
-                      编辑项目
+                      {{ t('editProject') }}
                     </button>
                     <button
                       v-if="store.activeProject.kind !== 'general'"
@@ -737,14 +889,14 @@ async function restoreBackup(): Promise<void> {
                       type="button"
                       @click="askDeleteProject"
                     >
-                      删除项目
+                      {{ t('deleteProject') }}
                     </button>
                   </div>
                 </div>
               </section>
               <div v-if="store.scope !== 'history'" class="rows">
                 <div v-if="store.commands.length === 0" class="empty">
-                  <EmptyState v-if="!store.query" title="暂无命令" />
+                  <EmptyState v-if="!store.query" :title="t('emptyCommands')" />
                   <p v-else>{{ t('emptySearch') }}</p>
                 </div>
                 <VirtualList v-else :items="store.commands" :item-height="72">
@@ -766,12 +918,12 @@ async function restoreBackup(): Promise<void> {
                           }}</span>
                         </div>
                         <div class="cmd-meta">
-                          {{ item.projectName }} · {{ item.tags.join(' / ') || '无标签' }}
+                          {{ projectLabel(item) }} · {{ item.tags.join(' / ') || t('noTags') }}
                         </div>
                       </div>
                       <button type="button" class="run-btn" @click.stop="store.quickRun(item)">
                         <Icon name="play_arrow" :size="16" />
-                        运行
+                        {{ t('runAction') }}
                       </button>
                     </div>
                   </template>
@@ -781,10 +933,10 @@ async function restoreBackup(): Promise<void> {
                 <div v-if="store.history.length === 0" class="empty">
                   <EmptyState
                     v-if="!store.historyQuery"
-                    title="暂无命令"
-                    hint="可以导入 PSReadLine 历史文件。"
+                    :title="t('emptyCommands')"
+                    :hint="t('emptyHistoryHint')"
                   />
-                  <p v-else>没有匹配的历史记录。</p>
+                  <p v-else>{{ t('emptyHistorySearch') }}</p>
                 </div>
                 <VirtualList v-else :items="store.history" :item-height="92">
                   <template #default="{ item }">
@@ -795,12 +947,18 @@ async function restoreBackup(): Promise<void> {
                     >
                       <div class="cmd-main">
                         <div class="cmd-title">
-                          {{ item.source === 'psreadline' ? 'PSReadLine' : '工作台' }} ·
-                          {{ item.projectName || t('unknown') }}
+                          {{
+                            item.source === 'psreadline'
+                              ? 'PSReadLine'
+                              : t('historySourceWorkbench')
+                          }}
+                          ·
+                          {{ historyProject(item) }}
                         </div>
                         <div class="cmd-meta mono">{{ item.body.replaceAll('\n', ' ⏎ ') }}</div>
                         <div class="cmd-meta">
-                          时间 {{ item.occurredAt || t('unknown') }} · 目录
+                          {{ t('time') }} {{ item.occurredAt || t('unknown') }} ·
+                          {{ t('directory') }}
                           {{ item.cwd || t('unknown') }}
                         </div>
                       </div>
@@ -819,10 +977,10 @@ async function restoreBackup(): Promise<void> {
       <span class="mono status-session">{{
         store.activeSession
           ? `${store.shellLabel} · ${store.activeSession.title} · ${store.activeSession.state}`
-          : `${store.shellLabel} · 没有终端`
+          : `${store.shellLabel} · ${t('noTerminal')}`
       }}</span>
       <span class="spacer" />
-      <span class="status-message">{{ store.message }}</span>
+      <span class="status-message">{{ statusText() }}</span>
       <span class="mono">v{{ store.info?.version ?? '0.1.0' }}</span>
     </footer>
 
@@ -832,32 +990,30 @@ async function restoreBackup(): Promise<void> {
       :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
       @pointerdown.stop
     >
-      <button
-        type="button"
-        class="danger"
-        @click="contextMenu.kind === 'command' ? deleteCommandItem() : deleteHistoryItem()"
-      >
-        {{ contextMenu.kind === 'command' ? '删除这条命令' : '删除这条记录' }}
+      <button type="button" class="danger" @click="askContextDelete">
+        {{ contextMenu.kind === 'command' ? t('deleteThisCommand') : t('deleteThisHistory') }}
       </button>
     </div>
 
     <div v-if="clearHistoryOpen" class="modal-back">
       <div class="modal">
         <div class="dialog-head">
-          <strong>清空历史记录</strong>
+          <strong>{{ t('clearHistoryTitle') }}</strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="clearHistoryOpen = false"
           >
             <Icon name="close" :size="18" />
           </button>
         </div>
-        <p>将删除全部导入历史和工作台执行记录。命令库里的命令不会被删除。</p>
+        <p>{{ t('clearHistoryBody') }}</p>
         <div class="actions">
-          <button class="danger" type="button" @click="clearAllHistory">清空</button>
-          <button class="ghost" type="button" @click="clearHistoryOpen = false">取消</button>
+          <button class="danger" type="button" @click="clearAllHistory">{{ t('clear') }}</button>
+          <button class="ghost" type="button" @click="clearHistoryOpen = false">
+            {{ t('cancel') }}
+          </button>
         </div>
       </div>
     </div>
@@ -867,12 +1023,12 @@ async function restoreBackup(): Promise<void> {
         <div class="detail-head">
           <strong class="dialog-title">
             <Icon name="add_box" :size="20" />
-            {{ draft.id ? '编辑命令' : '新建命令' }}
+            {{ draft.id ? t('editCommand') : t('newCommand') }}
           </strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="store.detailOpen = false"
           >
             <Icon name="close" :size="18" />
@@ -880,13 +1036,11 @@ async function restoreBackup(): Promise<void> {
         </div>
         <div class="command-dialog-body">
           <label class="field"
-            >标题<input
-              v-model="draft.title"
-              required
-              placeholder="输入命令名称，例如：查看当前目录"
+            >{{ t('title')
+            }}<input v-model="draft.title" required :placeholder="t('titlePlaceholder')"
           /></label>
           <div class="field">
-            <span>项目</span>
+            <span>{{ t('project') }}</span>
             <RadioGroup
               v-model="draft.projectId"
               name="command-project"
@@ -897,14 +1051,16 @@ async function restoreBackup(): Promise<void> {
           </div>
           <div class="field-grid">
             <label class="field"
-              >分类<input v-model="draft.categoryName" placeholder="例如：示例 / 目录"
+              >{{ t('category')
+              }}<input v-model="draft.categoryName" :placeholder="t('categoryPlaceholder')"
             /></label>
-            <label class="field">标签<input v-model="tagText" placeholder="用逗号分隔" /></label>
+            <label class="field"
+              >{{ t('tags') }}<input v-model="tagText" :placeholder="t('tagsPlaceholder')"
+            /></label>
           </div>
           <label class="field"
-            >说明<input
-              v-model="draft.description"
-              placeholder="补充该命令的使用场景或参数注意事项"
+            >{{ t('description')
+            }}<input v-model="draft.description" :placeholder="t('descriptionPlaceholder')"
           /></label>
           <div class="field">
             <span>Shell</span>
@@ -915,21 +1071,22 @@ async function restoreBackup(): Promise<void> {
             />
           </div>
           <label class="field"
-            >目录覆盖<input v-model="draft.cwdOverride" placeholder="留空则使用项目目录"
+            >{{ t('cwdOverride')
+            }}<input v-model="draft.cwdOverride" :placeholder="t('cwdOverridePlaceholder')"
           /></label>
           <div class="field-row">
             <div class="field">
-              <span>风险等级</span>
+              <span>{{ t('riskLevel') }}</span>
               <RadioGroup v-model="draft.riskLevel" name="command-risk" :options="riskOptions" />
             </div>
             <label class="check favorite-check">
               <input v-model="draft.favorite" type="checkbox" />
               <Icon name="star" :size="16" />
-              收藏
+              {{ t('favorite') }}
             </label>
           </div>
           <label class="field code-field">
-            <span>命令</span>
+            <span>{{ t('command') }}</span>
             <CommandEditor v-model="draft.body" />
           </label>
         </div>
@@ -949,7 +1106,7 @@ async function restoreBackup(): Promise<void> {
             {{ t('runNew') }}
           </button>
           <button class="ghost" type="button" @click="store.prepare('run-subprocess')">
-            独立进程
+            {{ t('subprocess') }}
           </button>
           <button class="ghost" type="button" @click="copyBody">
             <Icon name="content_copy" :size="16" />
@@ -960,14 +1117,10 @@ async function restoreBackup(): Promise<void> {
     </div>
 
     <div v-if="store.paletteOpen" class="palette">
-      <div class="palette-card" role="dialog" aria-label="全局命令快速搜索">
+      <div class="palette-card" role="dialog" :aria-label="t('paletteLabel')">
         <label class="palette-search">
           <Icon name="search" :size="18" />
-          <input
-            ref="searchInput"
-            v-model="paletteQuery"
-            placeholder="输入中文名称、项目、docker、路径…"
-          />
+          <input ref="searchInput" v-model="paletteQuery" :placeholder="t('palettePlaceholder')" />
           <span class="kbd">Esc</span>
         </label>
         <div class="palette-results">
@@ -981,16 +1134,16 @@ async function restoreBackup(): Promise<void> {
             <Icon name="terminal" :size="18" />
             <span class="palette-copy">
               <span class="cmd-title">{{ item.title }}</span>
-              <span class="muted">{{ item.projectName }} · Enter 只填入，Ctrl+Enter 请求执行</span>
+              <span class="muted">{{ projectLabel(item) }} · {{ t('paletteHint') }}</span>
               <span v-if="item.preview" class="cmd-preview mono">{{ item.preview }}</span>
             </span>
           </button>
         </div>
         <div class="palette-foot">
-          <span>↑↓ 选择</span>
-          <span>Enter 只填入，Ctrl+Enter 请求执行</span>
+          <span>{{ t('paletteSelect') }}</span>
+          <span>{{ t('paletteHint') }}</span>
           <span class="spacer" />
-          <span>{{ paletteItems.length }} 条匹配</span>
+          <span>{{ t('paletteCount', { count: paletteItems.length }) }}</span>
         </div>
       </div>
     </div>
@@ -998,45 +1151,47 @@ async function restoreBackup(): Promise<void> {
     <div v-if="projectOpen" class="modal-back">
       <form class="modal project-dialog" @submit.prevent="saveProject">
         <div class="dialog-head">
-          <strong>{{ projectForm.id ? '编辑项目' : '新建项目' }}</strong>
+          <strong>{{ projectForm.id ? t('editProjectTitle') : t('newProject') }}</strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="projectOpen = false"
           >
             <Icon name="close" :size="18" />
           </button>
         </div>
-        <p class="muted">配置项目空间的工作目录、默认 Shell 环境与识别色。</p>
+        <p class="muted">{{ t('projectIntro') }}</p>
         <label class="field"
-          >名称<input v-model="projectForm.name" required placeholder="例如：CBG运营系统"
+          >{{ t('name')
+          }}<input v-model="projectForm.name" required :placeholder="t('namePlaceholder')"
         /></label>
         <label class="field"
-          >说明<input
+          >{{ t('description')
+          }}<input
             v-model="projectForm.description"
-            placeholder="描述该项目的构建、部署或常用运维命令"
+            :placeholder="t('projectDescriptionPlaceholder')"
         /></label>
         <label class="field"
-          >工作目录
+          >{{ t('workingDirectory') }}
           <span class="dir-row">
             <input
               v-model="projectForm.rootPath"
-              aria-label="工作目录"
-              placeholder="例如 D:\work\project"
+              :aria-label="t('workingDirectory')"
+              :placeholder="t('workingDirectoryPlaceholder')"
             />
             <button class="ghost" type="button" @click="pickProjectDir">
               <Icon name="folder_open" :size="16" />
-              选择文件夹
+              {{ t('chooseFolder') }}
             </button>
           </span>
         </label>
         <label class="field"
-          >默认 Shell
+          >{{ t('defaultShell') }}
           <FluentSelect v-model="projectForm.defaultShell" :options="shellOptions" />
         </label>
         <div class="field">
-          <span>颜色</span>
+          <span>{{ t('color') }}</span>
           <div class="swatches">
             <button
               v-for="color in projectColors"
@@ -1047,15 +1202,22 @@ async function restoreBackup(): Promise<void> {
               :style="{ background: color }"
               @click="projectForm.color = color"
             />
-            <input v-model="projectForm.color" class="color-input" type="color" aria-label="颜色" />
+            <input
+              v-model="projectForm.color"
+              class="color-input"
+              type="color"
+              :aria-label="t('color')"
+            />
           </div>
         </div>
         <div class="actions">
-          <button class="primary" type="submit">保存</button>
+          <button class="primary" type="submit">{{ t('save') }}</button>
           <button v-if="projectForm.id" class="danger" type="button" @click="archiveCurrentProject">
-            归档
+            {{ t('archive') }}
           </button>
-          <button class="ghost" type="button" @click="projectOpen = false">取消</button>
+          <button class="ghost" type="button" @click="projectOpen = false">
+            {{ t('cancel') }}
+          </button>
         </div>
       </form>
     </div>
@@ -1063,41 +1225,51 @@ async function restoreBackup(): Promise<void> {
     <div v-if="store.plan" class="modal-back">
       <div class="modal">
         <div class="dialog-head">
-          <strong>确认操作</strong>
-          <button class="icon-btn dialog-close" type="button" aria-label="关闭" @click="cancelPlan">
+          <strong>{{ t('confirmAction') }}</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            :aria-label="t('close')"
+            @click="cancelPlan"
+          >
             <Icon name="close" :size="18" />
           </button>
         </div>
-        <p>{{ store.plan.note }}</p>
-        <p>Shell：{{ store.plan.shellLabel }}</p>
-        <p>目录：{{ store.plan.cwd || '未指定' }}</p>
+        <p>{{ planNoteText() }}</p>
+        <p>{{ t('shellLabel', { value: displayShellLabel(store.plan.shellLabel) }) }}</p>
+        <p>{{ t('directoryLabel', { value: store.plan.cwd || t('unspecified') }) }}</p>
         <p v-if="store.plan.sessionTitle">
-          终端：{{ store.plan.sessionTitle }}（{{ store.plan.sessionState || '未知' }}）
+          {{
+            t('terminalLabel', {
+              title: store.plan.sessionTitle,
+              state: store.plan.sessionState || t('unknown')
+            })
+          }}
         </p>
         <p v-if="store.plan.cwdMismatch" class="risk">
-          终端当前目录和命令目录不一致。当前：{{ store.plan.sessionCwd || '未知' }}
+          {{ t('cwdMismatch', { cwd: store.plan.sessionCwd || t('unknown') }) }}
         </p>
         <ul v-if="store.plan.riskReasons.length" class="risk">
-          <li v-for="reason in store.plan.riskReasons" :key="reason">{{ reason }}</li>
+          <li v-for="reason in store.plan.riskReasons" :key="reason">{{ reasonText(reason) }}</li>
         </ul>
         <pre class="mono">{{ store.plan.body }}</pre>
         <p v-if="planError" class="risk">{{ planError }}</p>
         <label v-if="store.plan.riskLevel === 'normal' && !store.plan.cwdMismatch" class="check">
-          <input v-model="skipRunHintChecked" type="checkbox" /> 下次不再提示
+          <input v-model="skipRunHintChecked" type="checkbox" /> {{ t('skipNext') }}
         </label>
         <label v-if="store.plan.riskLevel !== 'normal'"
-          ><input v-model="store.planAcks.danger" type="checkbox" /> 我已核对这条命令</label
+          ><input v-model="store.planAcks.danger" type="checkbox" /> {{ t('ackDanger') }}</label
         >
         <label v-if="store.plan.cwdMismatch"
-          ><input v-model="store.planAcks.cwdMismatch" type="checkbox" /> 仍使用当前终端</label
+          ><input v-model="store.planAcks.cwdMismatch" type="checkbox" /> {{ t('ackCwd') }}</label
         >
         <label v-if="store.plan.mode === 'fill' && store.plan.sessionState !== 'idle'">
           <input v-model="store.planAcks.manualIdle" type="checkbox" />
-          我确认这是空闲的本地提示符，只填入不回车
+          {{ t('ackIdle') }}
         </label>
         <div class="actions">
-          <button class="primary" type="button" @click="continuePlan">继续</button>
-          <button class="ghost" type="button" @click="cancelPlan">取消</button>
+          <button class="primary" type="button" @click="continuePlan">{{ t('continue') }}</button>
+          <button class="ghost" type="button" @click="cancelPlan">{{ t('cancel') }}</button>
         </div>
       </div>
     </div>
@@ -1105,14 +1277,16 @@ async function restoreBackup(): Promise<void> {
     <div v-if="store.runResult?.output" class="modal-back">
       <div class="modal">
         <div class="dialog-head">
-          <strong
-            >独立进程输出 · {{ store.runResult.status }} · 退出码
-            {{ store.runResult.exitCode ?? '未知' }}</strong
-          >
+          <strong>{{
+            t('subprocessOutput', {
+              status: store.runResult.status,
+              code: store.runResult.exitCode ?? t('unknown')
+            })
+          }}</strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="store.runResult = null"
           >
             <Icon name="close" :size="18" />
@@ -1125,20 +1299,23 @@ async function restoreBackup(): Promise<void> {
     <div v-if="historyPreview" class="modal-back">
       <div class="modal">
         <div class="dialog-head">
-          <strong>导入 PowerShell 历史</strong>
+          <strong>{{ t('importPowerShell') }}</strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="historyPreview = null"
           >
             <Icon name="close" :size="18" />
           </button>
         </div>
         <p>
-          共 {{ historyPreview.count }} 条，其中
-          {{ historyPreview.sensitiveCount }}
-          条可能含敏感值。文件修改时间不会被当成执行时间，未知字段会显示“未知”。
+          {{
+            t('importPreview', {
+              count: historyPreview.count,
+              sensitive: historyPreview.sensitiveCount
+            })
+          }}
         </p>
         <p v-for="warning in historyPreview.warnings" :key="warning">{{ warning }}</p>
         <pre class="mono">{{
@@ -1146,15 +1323,17 @@ async function restoreBackup(): Promise<void> {
         }}</pre>
         <div class="actions">
           <button class="primary" type="button" @click="confirmHistoryImport('all')">
-            全部导入
+            {{ t('importAll') }}
           </button>
           <button class="ghost" type="button" @click="confirmHistoryImport('skip-sensitive')">
-            跳过敏感项
+            {{ t('skipSensitive') }}
           </button>
           <button class="ghost" type="button" @click="confirmHistoryImport('redact')">
-            脱敏后导入
+            {{ t('redactImport') }}
           </button>
-          <button class="ghost" type="button" @click="historyPreview = null">取消</button>
+          <button class="ghost" type="button" @click="historyPreview = null">
+            {{ t('cancel') }}
+          </button>
         </div>
       </div>
     </div>
@@ -1162,24 +1341,22 @@ async function restoreBackup(): Promise<void> {
     <div v-if="pendingDelete" class="modal-back">
       <div class="modal">
         <div class="dialog-head">
-          <strong>删除项目</strong>
+          <strong>{{ deleteDialogTitle() }}</strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="pendingDelete = null"
           >
             <Icon name="close" :size="18" />
           </button>
         </div>
-        <p>
-          删除「{{
-            pendingDelete.name
-          }}」后，这个项目里的命令会一起移除。历史记录会保留，但不再归到该项目。
-        </p>
+        <p>{{ deleteDialogMessage() }}</p>
         <div class="actions">
-          <button class="danger" type="button" @click="confirmDelete">删除</button>
-          <button class="ghost" type="button" @click="pendingDelete = null">取消</button>
+          <button class="danger" type="button" @click="confirmDelete">{{ t('delete') }}</button>
+          <button class="ghost" type="button" @click="pendingDelete = null">
+            {{ t('cancel') }}
+          </button>
         </div>
       </div>
     </div>
@@ -1187,25 +1364,25 @@ async function restoreBackup(): Promise<void> {
     <div v-if="store.quitSessions.length" class="modal-back">
       <div class="modal">
         <div class="dialog-head">
-          <strong>仍有终端在运行</strong>
+          <strong>{{ t('sessionsRunning') }}</strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="quitApp(false)"
           >
             <Icon name="close" :size="18" />
           </button>
         </div>
-        <p>退出会关闭这些会话。已经脱离终端的子进程可能还会留在系统里。</p>
+        <p>{{ t('sessionsRunningBody') }}</p>
         <ul>
           <li v-for="session in store.quitSessions" :key="session.id">
             {{ session.title }} · {{ session.state }}
           </li>
         </ul>
         <div class="actions">
-          <button class="danger" type="button" @click="quitApp(true)">退出</button>
-          <button class="ghost" type="button" @click="quitApp(false)">留下</button>
+          <button class="danger" type="button" @click="quitApp(true)">{{ t('quit') }}</button>
+          <button class="ghost" type="button" @click="quitApp(false)">{{ t('stay') }}</button>
         </div>
       </div>
     </div>
@@ -1213,11 +1390,13 @@ async function restoreBackup(): Promise<void> {
     <div v-if="settingsOpen" class="modal-back">
       <form class="modal settings-dialog" @submit.prevent="saveSettings">
         <div class="dialog-head">
-          <strong class="dialog-title"><Icon name="settings" :size="20" />设置</strong>
+          <strong class="dialog-title"
+            ><Icon name="settings" :size="20" />{{ t('settings') }}</strong
+          >
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="settingsOpen = false"
           >
             <Icon name="close" :size="18" />
@@ -1225,52 +1404,56 @@ async function restoreBackup(): Promise<void> {
         </div>
         <div class="field-grid">
           <label class="field"
-            >主题
+            >{{ t('language') }}
+            <FluentSelect v-model="store.settings.locale" :options="localeOptions" />
+          </label>
+          <label class="field"
+            >{{ t('theme') }}
             <FluentSelect v-model="store.settings.theme" :options="themeOptions" />
           </label>
           <label class="field"
-            >终端配色
+            >{{ t('terminalTheme') }}
             <FluentSelect v-model="store.settings.terminalTheme" :options="terminalThemeOptions" />
           </label>
         </div>
         <label class="field"
-          >默认 PowerShell
+          >{{ t('defaultPowerShell') }}
           <FluentSelect v-model="shellChoice" :options="shellChoiceOptions" />
         </label>
         <div class="shell-list">
-          <span>本机已安装</span>
+          <span>{{ t('installedShells') }}</span>
           <p v-if="store.shells.installs.length === 0" class="shell-path">
-            没有检测到 PowerShell。
+            {{ t('noPowerShell') }}
           </p>
           <div v-for="item in store.shells.installs" :key="item.path">
-            <strong>{{ item.label }}</strong>
+            <strong>{{ displayShellLabel(item.label) }}</strong>
             <p class="shell-path">{{ item.path }}</p>
           </div>
         </div>
         <label class="check"
-          ><input v-model="store.settings.noProfile" type="checkbox" /> 新建终端使用
-          -NoProfile（不改系统配置）</label
+          ><input v-model="store.settings.noProfile" type="checkbox" /> {{ t('noProfile') }}</label
         >
         <label class="check"
-          ><input v-model="store.settings.openAtLogin" type="checkbox" /> 开机自动启动</label
+          ><input v-model="store.settings.openAtLogin" type="checkbox" />
+          {{ t('openAtLogin') }}</label
         >
         <label class="check"
           ><input v-model="store.settings.skipRunHint" type="checkbox" />
-          运行普通命令前不再确认</label
+          {{ t('skipRunHint') }}</label
         >
         <div class="settings-note">
-          <p class="muted">关闭窗口会留在系统托盘，从托盘菜单可以选择退出。</p>
-          <p class="muted mono">数据库：{{ store.info?.dbPath }}</p>
+          <p class="muted">{{ t('trayNote') }}</p>
+          <p class="muted mono">{{ t('database', { path: store.info?.dbPath }) }}</p>
         </div>
         <div class="actions">
-          <button class="ghost" type="button" @click="exportBackup">备份数据库</button>
-          <button class="ghost" type="button" @click="restoreBackup">恢复数据库</button>
-          <button class="ghost" type="button" @click="exportTransfer">导出 JSON</button>
-          <button class="ghost" type="button" @click="importTransfer">导入 JSON</button>
+          <button class="ghost" type="button" @click="exportBackup">{{ t('backup') }}</button>
+          <button class="ghost" type="button" @click="restoreBackup">{{ t('restore') }}</button>
+          <button class="ghost" type="button" @click="exportTransfer">{{ t('exportJson') }}</button>
+          <button class="ghost" type="button" @click="importTransfer">{{ t('importJson') }}</button>
         </div>
         <div class="actions">
           <span class="spacer" />
-          <button class="primary" type="submit">保存设置</button>
+          <button class="primary" type="submit">{{ t('saveSettings') }}</button>
         </div>
       </form>
     </div>

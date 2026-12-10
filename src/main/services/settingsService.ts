@@ -9,7 +9,7 @@ const DEFAULTS: Settings = {
   shellPath: null,
   openAtLogin: false,
   skipRunHint: false,
-  locale: 'zh-CN'
+  locale: 'system'
 }
 
 export function getSettings(db: AppDatabase): Settings {

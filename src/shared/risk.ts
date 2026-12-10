@@ -14,42 +14,42 @@ interface RiskRule {
 const RULES: readonly RiskRule[] = [
   {
     re: /\bremove-item\b[\s\S]{0,240}-recurse|\brm\s+-[^\n]*r|\bdel\s+\/s|\brmdir\s+\/s/i,
-    reason: '可能递归删除文件',
+    reason: 'risk.recursiveDelete',
     level: 'danger'
   },
   {
     re: /\bformat-volume\b|\bclear-disk\b|\bclear-partition\b|\bdiskpart\b/i,
-    reason: '可能清除或格式化磁盘',
+    reason: 'risk.disk',
     level: 'danger'
   },
   {
     re: /\b(stop-computer|restart-computer)\b|\bshutdown(\.exe)?\b/i,
-    reason: '可能关机或重启',
+    reason: 'risk.shutdown',
     level: 'danger'
   },
   {
     re: /\bgit\s+push\b[\s\S]{0,160}--force|\bgit\s+reset\s+--hard\b|\bgit\s+clean\b[^\n]*-[a-z]*f/i,
-    reason: '可能破坏 Git 历史或未提交文件',
+    reason: 'risk.gitDestructive',
     level: 'danger'
   },
   {
     re: /\bdrop\s+(database|table)\b|\btruncate\s+table\b/i,
-    reason: '可能破坏数据库',
+    reason: 'risk.database',
     level: 'danger'
   },
   {
     re: /\binvoke-expression\b|\biex\b|\bdownloadstring\b|\biwr\b[^\n]{0,120}\|\s*iex\b/i,
-    reason: '会动态执行字符串或远程内容',
+    reason: 'risk.dynamicExec',
     level: 'danger'
   },
   {
     re: /\bset-executionpolicy\b/i,
-    reason: '会修改 PowerShell 执行策略',
+    reason: 'risk.executionPolicy',
     level: 'caution'
   },
   {
     re: /\bgit\s+push\b/i,
-    reason: '会向远程仓库推送',
+    reason: 'risk.gitPush',
     level: 'caution'
   }
 ]
@@ -73,9 +73,9 @@ export function assessRisk(body: string, marked: RiskLevel): RiskFinding {
   const reasons: string[] = []
   let level: RiskLevel = marked
   if (marked === 'caution') {
-    reasons.push('这条命令被标记为需要留意')
+    reasons.push('risk.markedCaution')
   } else if (marked === 'danger') {
-    reasons.push('这条命令被标记为高风险')
+    reasons.push('risk.markedDanger')
   }
   for (const rule of RULES) {
     if (!rule.re.test(body)) {

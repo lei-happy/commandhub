@@ -77,6 +77,7 @@ export interface Host {
   getWindow: () => BrowserWindow | null
   version: string
   decideQuit: (quit: boolean) => void
+  setLocale: (locale: Settings['locale']) => void
 }
 
 export function registerIpc(host: Host): void {
@@ -229,6 +230,7 @@ export function registerIpc(host: Host): void {
       applyTheme(window, saved.theme)
     }
     applyLoginItem(saved.openAtLogin)
+    host.setLocale(saved.locale)
     return saved
   })
 
@@ -311,14 +313,21 @@ export function registerIpc(host: Host): void {
   })
 
   host.sessions.on('output', (payload: { sessionId: string; data: string }) => {
-    host.getWindow()?.webContents.send('terminals:data', payload)
+    sendToRenderer(host.getWindow(), 'terminals:data', payload)
   })
   host.sessions.on('status', (payload) => {
-    host.getWindow()?.webContents.send('terminals:status', payload)
+    sendToRenderer(host.getWindow(), 'terminals:status', payload)
   })
   host.sessions.on('exit', (payload) => {
-    host.getWindow()?.webContents.send('terminals:exit', payload)
+    sendToRenderer(host.getWindow(), 'terminals:exit', payload)
   })
+}
+
+function sendToRenderer(window: BrowserWindow | null, channel: string, payload: unknown): void {
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) {
+    return
+  }
+  window.webContents.send(channel, payload)
 }
 
 function assertTrusted(event: IpcMainInvokeEvent, window: BrowserWindow | null): void {

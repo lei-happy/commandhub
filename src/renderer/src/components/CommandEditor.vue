@@ -5,12 +5,16 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { StreamLanguage, syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
 import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useWorkspace } from '../stores/workspace'
+
+const { t, locale } = useI18n()
 
 const model = defineModel<string>({ required: true })
 const store = useWorkspace()
 const host = ref<HTMLElement | null>(null)
 const themeCompartment = new Compartment()
+const placeholderCompartment = new Compartment()
 let view: EditorView | null = null
 
 function isDark(): boolean {
@@ -64,7 +68,7 @@ onMounted(() => {
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         lineNumbers(),
-        placeholder('在这里输入 PowerShell，例如 Get-Date'),
+        placeholderCompartment.of(placeholder(t('editorPlaceholder'))),
         StreamLanguage.define(powerShell),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         EditorView.lineWrapping,
@@ -85,6 +89,12 @@ watch(
     view?.dispatch({ effects: themeCompartment.reconfigure(themeExtension()) })
   }
 )
+
+watch(locale, () => {
+  view?.dispatch({
+    effects: placeholderCompartment.reconfigure(placeholder(t('editorPlaceholder')))
+  })
+})
 
 watch(model, (value) => {
   if (!view || value === view.state.doc.toString()) {

@@ -187,9 +187,13 @@ export class SessionManager extends EventEmitter {
   }
 
   closeAll(): void {
-    for (const session of this.sessions.values()) {
+    const live = [...this.sessions.values()]
+    this.sessions.clear()
+    for (const session of live) {
+      const ptyProcess = session.pty
+      session.pty = null
       try {
-        session.pty?.kill()
+        ptyProcess?.kill()
       } catch {
         // 进程可能已经退出。
       }
@@ -197,6 +201,9 @@ export class SessionManager extends EventEmitter {
   }
 
   private onData(session: LiveSession, data: string): void {
+    if (!this.sessions.has(session.id) || !session.pty) {
+      return
+    }
     session.buffer += data
     const pulled = pullMarkers(session.buffer)
     session.buffer = pulled.remain

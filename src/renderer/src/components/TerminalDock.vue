@@ -3,8 +3,11 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useWorkspace } from '../stores/workspace'
 import Icon from './Icon.vue'
+
+const { t } = useI18n()
 
 const store = useWorkspace()
 const host = ref<HTMLElement | null>(null)
@@ -216,9 +219,10 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="dock"
+    :class="{ 'is-collapsed': store.terminalCollapsed }"
     :style="{ height: store.terminalCollapsed ? '40px' : `${store.terminalHeight}px` }"
   >
-    <div class="dock-resizer" @pointerdown="startResize" />
+    <div v-show="!store.terminalCollapsed" class="dock-resizer" @pointerdown="startResize" />
     <div class="dock-head">
       <template v-for="session in store.sessions" :key="session.id">
         <span class="term-tab" :class="{ active: session.id === store.activeSessionId }">
@@ -233,7 +237,7 @@ onBeforeUnmount(() => {
           <button
             v-else
             class="text-btn"
-            title="双击重命名"
+            :title="t('renameTab')"
             @click="store.activeSessionId = session.id"
             @dblclick.stop="startRename(session.id, session.title)"
           >
@@ -243,7 +247,7 @@ onBeforeUnmount(() => {
           <button
             class="tab-close"
             type="button"
-            aria-label="关闭终端标签"
+            :aria-label="t('closeTab')"
             @click.stop="requestClose(session)"
           >
             <Icon name="close" :size="14" />
@@ -252,7 +256,7 @@ onBeforeUnmount(() => {
       </template>
       <button class="text-btn" @click="store.createTerminal()">
         <Icon name="add" :size="16" />
-        新建终端
+        {{ t('newTerminal') }}
       </button>
       <span class="spacer" />
       <button class="text-btn" @click="store.terminalCollapsed = !store.terminalCollapsed">
@@ -260,31 +264,31 @@ onBeforeUnmount(() => {
           :name="store.terminalCollapsed ? 'keyboard_arrow_up' : 'keyboard_arrow_down'"
           :size="16"
         />
-        {{ store.terminalCollapsed ? '展开' : '折叠' }}
+        {{ store.terminalCollapsed ? t('expand') : t('collapse') }}
       </button>
     </div>
     <div v-show="!store.terminalCollapsed" ref="host" class="term-wrap" />
     <div v-if="pendingClose" class="modal-back">
       <div class="modal">
         <div class="dialog-head">
-          <strong>关闭终端</strong>
+          <strong>{{ t('closeTerminal') }}</strong>
           <button
             class="icon-btn dialog-close"
             type="button"
-            aria-label="关闭"
+            :aria-label="t('close')"
             @click="pendingClose = null"
           >
             <Icon name="close" :size="18" />
           </button>
         </div>
-        <p>
-          「{{
-            pendingClose.title
-          }}」仍在运行。关闭后，这个会话里的进程会结束。已经脱离会话的子进程可能还会留下。
-        </p>
+        <p>{{ t('closeTerminalBody', { title: pendingClose.title }) }}</p>
         <div class="actions">
-          <button class="danger" type="button" @click="closeNow(pendingClose.id)">关闭</button>
-          <button class="ghost" type="button" @click="pendingClose = null">取消</button>
+          <button class="danger" type="button" @click="closeNow(pendingClose.id)">
+            {{ t('close') }}
+          </button>
+          <button class="ghost" type="button" @click="pendingClose = null">
+            {{ t('cancel') }}
+          </button>
         </div>
       </div>
     </div>
