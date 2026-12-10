@@ -2,11 +2,14 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useWorkspace } from '../stores/workspace'
 
 const store = useWorkspace()
 const host = ref<HTMLElement | null>(null)
+const renamingId = ref<string | null>(null)
+const renameText = ref('')
+const pendingClose = ref<{ id: string; title: string } | null>(null)
 const terms = new Map<string, { term: Terminal; fit: FitAddon; el: HTMLElement }>()
 let stops: Array<() => void> = []
 
@@ -106,10 +109,7 @@ onMounted(() => {
     }),
     window.commandhub.terminals.onStatus((session) => store.upsertSession(session)),
     window.commandhub.terminals.onExit(({ sessionId }) => {
-      const item = terms.get(sessionId)
-      item?.term.dispose()
-      item?.el.remove()
-      terms.delete(sessionId)
+      forgetSession(sessionId)
     })
   ]
   for (const session of store.sessions) {
@@ -118,7 +118,65 @@ onMounted(() => {
   showActive()
 })
 
+function forgetSession(sessionId: string): void {
+  const item = terms.get(sessionId)
+  item?.term.dispose()
+  item?.el.remove()
+  terms.delete(sessionId)
+  store.sessions = store.sessions.filter((session) => session.id !== sessionId)
+  if (store.activeSessionId === sessionId) {
+    store.activeSessionId = store.sessions.at(-1)?.id ?? null
+  }
+  showActive()
+}
+
+function requestClose(session: { id: string; title: string; state: string }): void {
+  if (session.state === 'running' || session.state === 'starting' || session.state === 'unknown') {
+    pendingClose.value = { id: session.id, title: session.title }
+    return
+  }
+  void closeNow(session.id)
+}
+
+function closeNow(id: string): void {
+  pendingClose.value = null
+  void window.commandhub.terminals.close(id)
+}
+
+function startRename(id: string, title: string): void {
+  renamingId.value = id
+  renameText.value = title
+  void nextTick(() => {
+    document.querySelector<HTMLInputElement>('.tab-rename')?.focus()
+  })
+}
+
+function commitRename(id: string): void {
+  if (renamingId.value !== id) {
+    return
+  }
+  const title = renameText.value.trim()
+  renamingId.value = null
+  if (!title) {
+    return
+  }
+  void window.commandhub.terminals.rename(id, title).then((result) => {
+    if (result.ok) {
+      store.upsertSession(result.data)
+    }
+  })
+}
+
 watch(() => store.activeSessionId, showActive)
+watch(
+  () => store.settings.terminalTheme,
+  () => {
+    const next = theme()
+    for (const item of terms.values()) {
+      item.term.options.theme = next
+    }
+  }
+)
 watch(
   () => store.sessions.map((session) => session.id).join(','),
   () => {
@@ -146,15 +204,30 @@ onBeforeUnmount(() => {
   >
     <div class="dock-resizer" @pointerdown="startResize" />
     <div class="dock-head">
-      <button
-        v-for="session in store.sessions"
-        :key="session.id"
-        class="text-btn"
-        :class="{ active: session.id === store.activeSessionId }"
-        @click="store.activeSessionId = session.id"
-      >
-        {{ session.title }} · {{ session.state }}
-      </button>
+      <template v-for="session in store.sessions" :key="session.id">
+        <span class="term-tab" :class="{ active: session.id === store.activeSessionId }">
+          <input
+            v-if="renamingId === session.id"
+            v-model="renameText"
+            class="tab-rename"
+            @keydown.enter="commitRename(session.id)"
+            @keydown.esc="renamingId = null"
+            @blur="commitRename(session.id)"
+          />
+          <button
+            v-else
+            class="text-btn"
+            title="双击重命名"
+            @click="store.activeSessionId = session.id"
+            @dblclick.stop="startRename(session.id, session.title)"
+          >
+            {{ session.title }}
+          </button>
+          <button class="tab-close" type="button" title="关闭终端" @click.stop="requestClose(session)">
+            ×
+          </button>
+        </span>
+      </template>
       <button class="text-btn" @click="store.createTerminal()">新建终端</button>
       <span class="spacer" />
       <button class="text-btn" @click="store.terminalCollapsed = !store.terminalCollapsed">
@@ -162,5 +235,15 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div v-show="!store.terminalCollapsed" ref="host" class="term-wrap" />
+    <div v-if="pendingClose" class="modal-back">
+      <div class="modal">
+        <strong>关闭终端</strong>
+        <p>「{{ pendingClose.title }}」仍在运行。关闭后，这个会话里的进程会结束。已经脱离会话的子进程可能还会留下。</p>
+        <div class="actions">
+          <button class="danger" type="button" @click="closeNow(pendingClose.id)">关闭</button>
+          <button class="ghost" type="button" @click="pendingClose = null">取消</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>

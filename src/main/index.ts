@@ -6,9 +6,11 @@ import { databasePath, openDatabase, type AppDatabase } from './db/connection'
 import { ExecutionService } from './execution/executionService'
 import { registerIpc } from './ipc/register'
 import { initLogger, logInfo } from './logger'
+import { applyLoginItem } from './loginItem'
 import { getSettings } from './services/settingsService'
 import { runSmoke } from './smoke'
 import { SessionManager } from './terminal/sessionManager'
+import { createTray, showWindow } from './tray'
 import { createMainWindow } from './window'
 
 const smoke = process.argv.includes('--smoke')
@@ -56,10 +58,24 @@ app.whenReady().then(async () => {
     return database
   })
   const settings = getSettings(database)
+  applyLoginItem(settings.openAtLogin)
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
-  mainWindow = createMainWindow(settings.theme === 'dark' ? 'dark' : 'light')
+  mainWindow = createMainWindow(settings.theme)
+  mainWindow.on('close', (event) => {
+    if (allowQuit || smoke) {
+      return
+    }
+    event.preventDefault()
+    mainWindow?.hide()
+  })
+  createTray(
+    () => mainWindow,
+    () => {
+      app.quit()
+    }
+  )
   registerIpc({
     getDb: () => {
       if (!database) {
@@ -90,18 +106,13 @@ app.whenReady().then(async () => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow(settings.theme === 'dark' ? 'dark' : 'light')
+      mainWindow = createMainWindow(settings.theme)
     }
   })
 })
 
 app.on('second-instance', () => {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) {
-      mainWindow.restore()
-    }
-    mainWindow.focus()
-  }
+  showWindow(() => mainWindow)
 })
 
 app.on('before-quit', (event) => {
@@ -122,11 +133,12 @@ app.on('before-quit', (event) => {
     return
   }
   event.preventDefault()
+  showWindow(() => mainWindow)
   mainWindow?.webContents.send('app:confirm-quit', busy)
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (allowQuit && process.platform !== 'darwin') {
     app.quit()
   }
 })

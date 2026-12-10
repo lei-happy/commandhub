@@ -1,24 +1,31 @@
-import { BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { is } from '@electron-toolkit/utils'
 import type { ThemeMode } from '@shared/types'
 
+function symbolColor(theme: ThemeMode): string {
+  const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
+  return dark ? '#ffffff' : '#1a1a1a'
+}
+
 export function createMainWindow(theme: ThemeMode): BrowserWindow {
-  const dark = theme === 'dark'
+  nativeTheme.themeSource = theme
   const window = new BrowserWindow({
     width: 1360,
     height: 860,
-    minWidth: 960,
-    minHeight: 640,
+    minWidth: 1024,
+    minHeight: 680,
     show: false,
     autoHideMenuBar: true,
-    backgroundColor: dark ? '#16181d' : '#f3f4f6',
+    backgroundMaterial: 'mica',
+    backgroundColor: '#00000000',
+    icon: join(app.getAppPath(), 'build', 'icon.ico'),
     title: 'CommandHub',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: dark ? '#16181d' : '#f3f4f6',
-      symbolColor: dark ? '#e8eaed' : '#1b1e24',
-      height: 36
+      color: '#00000000',
+      symbolColor: symbolColor(theme),
+      height: 48
     },
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -59,11 +66,10 @@ export async function openExternalUrl(url: string): Promise<void> {
 }
 
 export function applyTheme(window: BrowserWindow, theme: ThemeMode): void {
-  const dark = theme === 'dark'
+  nativeTheme.themeSource = theme
   window.setTitleBarOverlay({
-    color: dark ? '#16181d' : '#f3f4f6',
-    symbolColor: dark ? '#e8eaed' : '#1b1e24',
-    height: 36
+    color: '#00000000',
+    symbolColor: symbolColor(theme),
+    height: 48
   })
-  window.setBackgroundColor(dark ? '#16181d' : '#f3f4f6')
 }

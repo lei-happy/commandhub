@@ -31,5 +31,8 @@ nsis:
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+extraResources:
+  - from: build/icon.ico
+    to: icon.ico
 npmRebuild: false
 asar: true

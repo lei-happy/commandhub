@@ -1,22 +1,32 @@
 <script setup lang="ts">
-import { EditorState } from '@codemirror/state'
+import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { StreamLanguage, syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
 import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useWorkspace } from '../stores/workspace'
 
 const model = defineModel<string>({ required: true })
+const store = useWorkspace()
 const host = ref<HTMLElement | null>(null)
+const themeCompartment = new Compartment()
 let view: EditorView | null = null
 
+function isDark(): boolean {
+  return (
+    store.settings.theme === 'dark' ||
+    (store.settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  )
+}
+
 function themeExtension(): ReturnType<typeof EditorView.theme> {
-  const dark = document.documentElement.classList.contains('dark')
+  const dark = isDark()
   return EditorView.theme({
-    '&': { backgroundColor: dark ? '#1e2128' : '#ffffff', color: dark ? '#e8eaed' : '#1b1e24' },
+    '&': { backgroundColor: dark ? '#2c2c2c' : '#ffffff', color: dark ? '#ffffff' : '#1a1a1a' },
     '.cm-content': { fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: '13px' },
     '.cm-gutters': {
-      backgroundColor: dark ? '#252932' : '#f7f8fa',
+      backgroundColor: dark ? '#323232' : '#f6f6f6',
       color: '#667085',
       border: 'none'
     }
@@ -37,7 +47,7 @@ onMounted(() => {
         StreamLanguage.define(powerShell),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         EditorView.lineWrapping,
-        themeExtension(),
+        themeCompartment.of(themeExtension()),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             model.value = update.state.doc.toString()
@@ -47,6 +57,13 @@ onMounted(() => {
     })
   })
 })
+
+watch(
+  () => store.settings.theme,
+  () => {
+    view?.dispatch({ effects: themeCompartment.reconfigure(themeExtension()) })
+  }
+)
 
 watch(model, (value) => {
   if (!view || value === view.state.doc.toString()) {

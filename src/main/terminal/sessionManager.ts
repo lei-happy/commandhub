@@ -83,6 +83,9 @@ export class SessionManager extends EventEmitter {
       session.pty.onExit(({ exitCode }) => {
         session.state = 'exited'
         session.exitCode = exitCode
+        if (!this.sessions.has(session.id)) {
+          return
+        }
         this.emit('status', this.snapshot(session))
         this.emit('exit', { sessionId: session.id, exitCode })
       })
@@ -128,11 +131,21 @@ export class SessionManager extends EventEmitter {
     if (!session) {
       return
     }
+    this.sessions.delete(id)
     try {
       session.pty?.kill()
     } catch {
       session.state = 'exited'
     }
+    this.emit('exit', { sessionId: id, exitCode: session.exitCode })
+  }
+
+  rename(id: string, title: string): SessionInfo {
+    const session = this.require(id)
+    session.title = title.trim().slice(0, 80)
+    const snapshot = this.snapshot(session)
+    this.emit('status', snapshot)
+    return snapshot
   }
 
   interrupt(id: string): void {

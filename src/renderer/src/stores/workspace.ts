@@ -22,6 +22,7 @@ const defaultSettings: Settings = {
   terminalTheme: 'dark',
   noProfile: false,
   preferredShell: 'auto',
+  openAtLogin: false,
   locale: 'zh-CN'
 }
 

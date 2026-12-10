@@ -6,6 +6,7 @@ const DEFAULTS: Settings = {
   terminalTheme: 'dark',
   noProfile: false,
   preferredShell: 'auto',
+  openAtLogin: false,
   locale: 'zh-CN'
 }
 
@@ -23,8 +24,8 @@ export function getSettings(db: AppDatabase): Settings {
       row.key === 'locale'
     ) {
       stored[row.key] = JSON.parse(row.value) as never
-    } else if (row.key === 'noProfile') {
-      stored.noProfile = JSON.parse(row.value) as boolean
+    } else if (row.key === 'noProfile' || row.key === 'openAtLogin') {
+      stored[row.key] = JSON.parse(row.value) as boolean
     }
   }
   return { ...DEFAULTS, ...stored }

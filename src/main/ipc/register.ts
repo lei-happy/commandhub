@@ -25,6 +25,7 @@ import {
   terminalCreateSchema,
   terminalIdSchema,
   terminalInputSchema,
+  terminalRenameSchema,
   terminalResizeSchema
 } from '@shared/schemas'
 import type { Settings } from '@shared/types'
@@ -34,6 +35,7 @@ import { logInfo } from '../logger'
 import {
   archiveProject,
   createProject,
+  deleteProject,
   getProject,
   listProjects,
   updateProject
@@ -62,6 +64,7 @@ import { exportJson, importJson, previewJson } from '../services/transferService
 import { detectShells, resolveShell } from '../terminal/shells'
 import type { SessionManager } from '../terminal/sessionManager'
 import { assertExistingDirectory } from '../paths'
+import { applyLoginItem } from '../loginItem'
 import { applyTheme, openExternalUrl } from '../window'
 
 export interface Host {
@@ -126,6 +129,10 @@ export function registerIpc(host: Host): void {
     z.object({ id: z.string().uuid(), archived: z.boolean() }),
     ({ id, archived }) => archiveProject(host.getDb(), id, archived)
   )
+  handle('projects:delete', z.object({ id: z.string().uuid() }), ({ id }) => {
+    deleteProject(host.getDb(), id)
+    return true
+  })
 
   handle('commands:search', searchQuerySchema, (query) => searchCommands(host.getDb(), query))
   handle('commands:get', commandIdSchema, ({ id }) => getCommand(host.getDb(), id))
@@ -202,6 +209,7 @@ export function registerIpc(host: Host): void {
     host.sessions.close(id)
     return true
   })
+  handle('terminals:rename', terminalRenameSchema, (input) => host.sessions.rename(input.id, input.title))
 
   handle('execution:prepare', prepareSchema, (input) => host.execution.prepare(input))
   handle('execution:execute', executeSchema, (input) => host.execution.execute(input))
@@ -214,9 +222,10 @@ export function registerIpc(host: Host): void {
   handle('settings:update', settingsSchema, (settings) => {
     const saved = saveSettings(host.getDb(), settings as Settings)
     const window = host.getWindow()
-    if (window && saved.theme !== 'system') {
+    if (window) {
       applyTheme(window, saved.theme)
     }
+    applyLoginItem(saved.openAtLogin)
     return saved
   })
 

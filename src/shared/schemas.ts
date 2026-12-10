@@ -117,7 +117,13 @@ export const settingsSchema = z.object({
   terminalTheme: z.enum(['dark', 'light']),
   noProfile: z.boolean(),
   preferredShell: z.enum(['auto', 'pwsh', 'powershell']),
+  openAtLogin: z.boolean().default(false),
   locale: z.literal('zh-CN')
+})
+
+export const terminalRenameSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string().trim().min(1).max(80)
 })
 
 export const pathSchema = z.object({ path: z.string().min(1).max(1024) })

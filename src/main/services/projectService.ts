@@ -129,6 +129,18 @@ export function updateProject(db: AppDatabase, input: ProjectWrite & { id: strin
   return getProject(db, input.id)
 }
 
+export function deleteProject(db: AppDatabase, id: string): void {
+  const current = getProject(db, id)
+  if (current.kind === 'general') {
+    throw new AppError('protected', '通用命令不能删除')
+  }
+  const remove = db.transaction(() => {
+    db.prepare('DELETE FROM commands WHERE project_id = ?').run(id)
+    db.prepare('DELETE FROM projects WHERE id = ?').run(id)
+  })
+  remove()
+}
+
 export function archiveProject(db: AppDatabase, id: string, archived: boolean): Project {
   const current = getProject(db, id)
   if (current.kind === 'general') {

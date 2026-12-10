@@ -3,7 +3,9 @@ import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import VirtualList from './components/VirtualList.vue'
 import CommandEditor from './components/CommandEditor.vue'
+import FluentSelect from './components/FluentSelect.vue'
 import TerminalDock from './components/TerminalDock.vue'
+import appIcon from './assets/app-icon.png'
 import { useWorkspace } from './stores/workspace'
 import type { CommandInput, CommandSummary, HistoryPreview, Project } from '@shared/types'
 
@@ -33,6 +35,34 @@ const projectForm = reactive({
 })
 const projectOpen = ref(false)
 const settingsOpen = ref(false)
+const pendingDelete = ref<{ kind: 'command' | 'project'; id: string; name: string } | null>(null)
+const projectColors = ['#0067c0', '#0f7b0f', '#c42b1c', '#9a4bd8', '#ca5010', '#038387', '#4c4a48']
+const sortOptions = [
+  { value: 'relevance', label: '相关度' },
+  { value: 'updated', label: '最近更新' },
+  { value: 'lastUsed', label: '最近使用' },
+  { value: 'useCount', label: '使用次数' },
+  { value: 'title', label: '标题' }
+]
+const shellOptions = [
+  { value: 'pwsh', label: 'PowerShell 7' },
+  { value: 'powershell', label: 'Windows PowerShell 5.1' }
+]
+const commandShellOptions = [{ value: 'inherit', label: '继承项目' }, ...shellOptions]
+const riskOptions = [
+  { value: 'normal', label: '普通' },
+  { value: 'caution', label: '需留意' },
+  { value: 'danger', label: '高风险' }
+]
+const themeOptions = [
+  { value: 'system', label: '跟随系统' },
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' }
+]
+const terminalThemeOptions = [
+  { value: 'dark', label: '深色' },
+  { value: 'light', label: '浅色' }
+]
 const paletteQuery = ref('')
 const paletteIndex = ref(0)
 const paletteItems = ref<CommandSummary[]>([])
@@ -132,9 +162,31 @@ function onKey(event: KeyboardEvent): void {
   }
 }
 
+let settingsReady = false
+watch(
+  () =>
+    [
+      store.settings.theme,
+      store.settings.terminalTheme,
+      store.settings.openAtLogin,
+      store.settings.noProfile
+    ] as const,
+  async () => {
+    store.applyTheme()
+    if (!settingsReady) {
+      return
+    }
+    const result = await window.commandhub.settings.update({ ...store.settings })
+    if (!result.ok) {
+      store.message = result.error.message
+    }
+  }
+)
+
 onMounted(async () => {
   await store.boot()
   store.applyTheme()
+  settingsReady = true
   window.addEventListener('keydown', onKey)
   window.commandhub.app.onConfirmQuit((sessions) => {
     store.quitSessions = sessions
@@ -147,6 +199,25 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+
+function pageTitle(): string {
+  switch (store.scope) {
+    case 'all':
+      return '全部命令'
+    case 'favorites':
+      return '收藏'
+    case 'recent':
+      return '最近使用'
+    case 'history':
+      return '历史记录'
+    case 'project':
+      return store.activeProject?.name ?? '项目'
+    default: {
+      const neverScope: never = store.scope
+      return neverScope
+    }
+  }
+}
 
 function selectScope(scope: typeof store.scope, id: string | null = null): void {
   store.scope = scope
@@ -177,6 +248,63 @@ async function saveDraft(): Promise<void> {
     .map((tag) => tag.trim())
     .filter(Boolean)
   await store.saveCommand({ ...draft, tags: [...draft.tags] })
+}
+
+function askDeleteCommand(): void {
+  if (!draft.id) {
+    return
+  }
+  pendingDelete.value = { kind: 'command', id: draft.id, name: draft.title }
+}
+
+function askDeleteProject(): void {
+  const project = store.activeProject
+  if (!project || project.kind === 'general') {
+    return
+  }
+  pendingDelete.value = { kind: 'project', id: project.id, name: project.name }
+}
+
+async function confirmDelete(): Promise<void> {
+  const target = pendingDelete.value
+  if (!target) {
+    return
+  }
+  pendingDelete.value = null
+  if (target.kind === 'command') {
+    const result = await window.commandhub.commands.delete(target.id)
+    if (!result.ok) {
+      store.message = result.error.message
+      return
+    }
+    if (draft.id === target.id) {
+      draft.id = undefined
+      store.detail = null
+      store.selectedId = null
+    }
+    store.message = '命令已删除'
+    await store.refreshCommands()
+    return
+  }
+  const result = await window.commandhub.projects.delete(target.id)
+  if (!result.ok) {
+    store.message = result.error.message
+    return
+  }
+  if (store.projectId === target.id) {
+    selectScope('all')
+  }
+  if (draft.projectId === target.id) {
+    draft.id = undefined
+    store.detail = null
+    store.selectedId = null
+  }
+  const listed = await window.commandhub.projects.list(false)
+  if (listed.ok) {
+    store.projects = listed.data
+  }
+  store.message = '项目已删除'
+  await store.refreshCommands()
 }
 
 async function copyBody(): Promise<void> {
@@ -263,12 +391,15 @@ async function confirmHistoryImport(mode: 'all' | 'skip-sensitive' | 'redact'): 
 }
 
 async function saveSettings(): Promise<void> {
-  const result = await window.commandhub.settings.update(store.settings)
-  if (result.ok) {
-    store.settings = result.data
-    store.applyTheme()
-    settingsOpen.value = false
+  const result = await window.commandhub.settings.update({ ...store.settings })
+  if (!result.ok) {
+    store.message = result.error.message
+    return
   }
+  store.settings = result.data
+  store.applyTheme()
+  settingsOpen.value = false
+  store.message = '设置已保存'
 }
 
 async function exportBackup(): Promise<void> {
@@ -343,16 +474,15 @@ async function restoreBackup(): Promise<void> {
 <template>
   <div class="app">
     <header class="titlebar">
+      <img class="app-icon" :src="appIcon" alt="" />
       <strong class="brand">{{ t('appName') }}</strong>
-      <button class="text-btn" @click="store.navCollapsed = !store.navCollapsed">导航</button>
       <button class="search-btn" @click="store.paletteOpen = true">
         <span>{{ t('search') }}</span>
         <span class="kbd">{{ t('searchHint') }}</span>
       </button>
-      <span class="spacer" />
       <button class="text-btn" @click="settingsOpen = !settingsOpen">{{ t('settings') }}</button>
     </header>
-    <div class="body">
+    <div class="workspace">
       <aside class="nav" :class="{ collapsed: store.navCollapsed }">
         <div class="nav-label">工作台</div>
         <button
@@ -392,12 +522,24 @@ async function restoreBackup(): Promise<void> {
           @click="selectScope('project', project.id)"
           @dblclick="openProjectForm(project)"
         >
-          <i class="dot" :style="{ background: project.color }" />
-          <span>{{ project.name }}</span>
+          <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              :fill="project.color"
+              d="M2 3.2A1.2 1.2 0 0 1 3.2 2h3.1c.3 0 .6.12.8.34L8.2 3.5h4.6A1.2 1.2 0 0 1 14 4.7v7.1a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8V3.2Z"
+            />
+          </svg>
+          <span class="nav-name">{{ project.name }}</span>
         </button>
         <button class="text-btn" @click="openProjectForm()">{{ t('newProject') }}</button>
       </aside>
+      <div class="column">
+        <div class="stage">
       <main class="list">
+        <div class="page-head">
+          <div>
+            <h1>{{ pageTitle() }}</h1>
+            <p class="muted">排序：{{ store.sortLabel }}</p>
+          </div>
         <div class="list-head">
           <input
             v-if="store.scope !== 'history'"
@@ -410,24 +552,41 @@ async function restoreBackup(): Promise<void> {
             placeholder="搜索历史"
             @input="store.refreshHistory()"
           />
-          <select v-if="store.scope !== 'history'" v-model="store.sort">
-            <option value="relevance">相关度</option>
-            <option value="updated">最近更新</option>
-            <option value="lastUsed">最近使用</option>
-            <option value="useCount">使用次数</option>
-            <option value="title">标题</option>
-          </select>
+          <FluentSelect v-if="store.scope !== 'history'" v-model="store.sort" :options="sortOptions" />
           <button class="text-btn" @click="newCommand">{{ t('newCommand') }}</button>
           <button v-if="store.scope === 'history'" class="text-btn" @click="importHistory">
             导入历史
           </button>
         </div>
-        <div class="muted" style="padding: 4px 10px">排序：{{ store.sortLabel }}</div>
+        </div>
+        <section v-if="store.scope === 'project' && store.activeProject" class="project-home">
+          <div class="project-fact">
+            <span>说明</span>
+            <p>{{ store.activeProject.description || '还没有填写说明' }}</p>
+          </div>
+          <div class="project-fact">
+            <span>目录</span>
+            <p class="mono">{{ store.activeProject.rootPath || '不绑定目录' }}</p>
+          </div>
+          <div class="actions">
+            <button class="ghost" type="button" @click="openProjectForm(store.activeProject)">
+              编辑项目
+            </button>
+            <button
+              v-if="store.activeProject.kind !== 'general'"
+              class="danger"
+              type="button"
+              @click="askDeleteProject"
+            >
+              删除项目
+            </button>
+          </div>
+        </section>
         <div v-if="store.scope !== 'history'" class="rows">
           <div v-if="store.commands.length === 0" class="empty">
             {{ store.query ? t('emptySearch') : t('emptyCommands') }}
           </div>
-          <VirtualList v-else :items="store.commands" :item-height="48">
+          <VirtualList v-else :items="store.commands" :item-height="56">
             <template #default="{ item }">
               <button
                 class="cmd-row"
@@ -448,9 +607,9 @@ async function restoreBackup(): Promise<void> {
           <div v-if="store.history.length === 0" class="empty">
             没有历史记录。可以导入 PSReadLine 历史文件。
           </div>
-          <VirtualList v-else :items="store.history" :item-height="64">
+          <VirtualList v-else :items="store.history" :item-height="72">
             <template #default="{ item }">
-              <button class="cmd-row" @click="useHistory(item)">
+              <button class="cmd-row history-row" @click="useHistory(item)">
                 <div class="cmd-main">
                   <div class="cmd-title">
                     {{ item.source === 'psreadline' ? 'PSReadLine' : '工作台' }} ·
@@ -479,33 +638,24 @@ async function restoreBackup(): Promise<void> {
           <label class="field">标题<input v-model="draft.title" required /></label>
           <label class="field"
             >项目
-            <select v-model="draft.projectId">
-              <option v-for="project in store.projects" :key="project.id" :value="project.id">
-                {{ project.name }}
-              </option>
-            </select>
+            <FluentSelect
+              v-model="draft.projectId"
+              :options="store.projects.map((project) => ({ value: project.id, label: project.name }))"
+            />
           </label>
           <label class="field">分类<input v-model="draft.categoryName" /></label>
           <label class="field">标签<input v-model="tagText" placeholder="用逗号分隔" /></label>
           <label class="field">说明<input v-model="draft.description" /></label>
           <label class="field"
             >Shell
-            <select v-model="draft.shellType">
-              <option value="inherit">继承项目</option>
-              <option value="pwsh">PowerShell 7</option>
-              <option value="powershell">Windows PowerShell 5.1</option>
-            </select>
+            <FluentSelect v-model="draft.shellType" :options="commandShellOptions" />
           </label>
           <label class="field"
             >目录覆盖<input v-model="draft.cwdOverride" placeholder="留空则使用项目目录"
           /></label>
           <label class="field"
             >风险
-            <select v-model="draft.riskLevel">
-              <option value="normal">普通</option>
-              <option value="caution">需留意</option>
-              <option value="danger">高风险</option>
-            </select>
+            <FluentSelect v-model="draft.riskLevel" :options="riskOptions" />
           </label>
           <label><input v-model="draft.favorite" type="checkbox" /> 收藏</label>
           <CommandEditor v-model="draft.body" />
@@ -524,11 +674,16 @@ async function restoreBackup(): Promise<void> {
               独立进程
             </button>
             <button class="ghost" type="button" @click="copyBody">{{ t('copy') }}</button>
+            <button v-if="draft.id" class="danger" type="button" @click="askDeleteCommand">
+              删除命令
+            </button>
           </div>
         </form>
       </aside>
+        </div>
+        <TerminalDock />
+      </div>
     </div>
-    <TerminalDock />
     <footer class="status">
       <span>{{ t('local') }}</span>
       <span>{{ store.shellLabel }}</span>
@@ -542,23 +697,25 @@ async function restoreBackup(): Promise<void> {
       <span>v{{ store.info?.version ?? '0.1.0' }}</span>
     </footer>
 
-    <div v-if="store.paletteOpen" class="palette" @click.self="store.paletteOpen = false">
+    <div v-if="store.paletteOpen" class="palette">
       <div class="palette-card">
         <input v-model="paletteQuery" placeholder="输入中文名称、项目、docker、路径…" autofocus />
-        <button
-          v-for="(item, index) in paletteItems.slice(0, 30)"
-          :key="item.id"
-          class="palette-item"
-          :class="{ active: index === paletteIndex }"
-          @click="pickPalette(item.id)"
-        >
-          <div>{{ item.title }}</div>
-          <div class="muted">{{ item.projectName }} · Enter 只填入，Ctrl+Enter 请求执行</div>
-        </button>
+        <div class="palette-results">
+          <button
+            v-for="(item, index) in paletteItems.slice(0, 30)"
+            :key="item.id"
+            class="palette-item"
+            :class="{ active: index === paletteIndex }"
+            @click="pickPalette(item.id)"
+          >
+            <div>{{ item.title }}</div>
+            <div class="muted">{{ item.projectName }} · Enter 只填入，Ctrl+Enter 请求执行</div>
+          </button>
+        </div>
       </div>
     </div>
 
-    <div v-if="projectOpen" class="modal-back" @click.self="projectOpen = false">
+    <div v-if="projectOpen" class="modal-back">
       <form class="modal" @submit.prevent="saveProject">
         <strong>{{ projectForm.id ? '编辑项目' : '新建项目' }}</strong>
         <label class="field">名称<input v-model="projectForm.name" required /></label>
@@ -570,12 +727,23 @@ async function restoreBackup(): Promise<void> {
         </label>
         <label class="field"
           >默认 Shell
-          <select v-model="projectForm.defaultShell">
-            <option value="pwsh">PowerShell 7</option>
-            <option value="powershell">Windows PowerShell 5.1</option>
-          </select>
+          <FluentSelect v-model="projectForm.defaultShell" :options="shellOptions" />
         </label>
-        <label class="field">颜色<input v-model="projectForm.color" /></label>
+        <div class="field">
+          <span>颜色</span>
+          <div class="swatches">
+            <button
+              v-for="color in projectColors"
+              :key="color"
+              type="button"
+              class="swatch"
+              :class="{ selected: projectForm.color.toLowerCase() === color }"
+              :style="{ background: color }"
+              @click="projectForm.color = color"
+            />
+            <input v-model="projectForm.color" class="color-input" type="color" aria-label="颜色" />
+          </div>
+        </div>
         <div class="actions">
           <button class="primary" type="submit">保存</button>
           <button v-if="projectForm.id" class="danger" type="button" @click="archiveCurrentProject">
@@ -619,7 +787,7 @@ async function restoreBackup(): Promise<void> {
       </div>
     </div>
 
-    <div v-if="store.runResult?.output" class="modal-back" @click.self="store.runResult = null">
+    <div v-if="store.runResult?.output" class="modal-back">
       <div class="modal">
         <strong
           >独立进程输出 · {{ store.runResult.status }} · 退出码
@@ -657,6 +825,20 @@ async function restoreBackup(): Promise<void> {
       </div>
     </div>
 
+    <div v-if="pendingDelete" class="modal-back">
+      <div class="modal">
+        <strong>{{ pendingDelete.kind === 'project' ? '删除项目' : '删除命令' }}</strong>
+        <p v-if="pendingDelete.kind === 'project'">
+          删除「{{ pendingDelete.name }}」后，这个项目里的命令会一起移除。历史记录会保留，但不再归到该项目。
+        </p>
+        <p v-else>删除「{{ pendingDelete.name }}」。已经产生的历史记录会保留。</p>
+        <div class="actions">
+          <button class="danger" type="button" @click="confirmDelete">删除</button>
+          <button class="ghost" type="button" @click="pendingDelete = null">取消</button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="store.quitSessions.length" class="modal-back">
       <div class="modal">
         <strong>仍有终端在运行</strong>
@@ -673,42 +855,36 @@ async function restoreBackup(): Promise<void> {
       </div>
     </div>
 
-    <aside v-if="settingsOpen" class="detail force-open">
-      <div class="detail-head">
-        <strong>设置</strong><button class="text-btn" @click="settingsOpen = false">关闭</button>
-      </div>
-      <form class="history-pane" @submit.prevent="saveSettings">
+    <div v-if="settingsOpen" class="modal-back">
+      <form class="modal" @submit.prevent="saveSettings">
+        <strong>设置</strong>
         <label class="field"
           >主题
-          <select v-model="store.settings.theme">
-            <option value="system">跟随系统</option>
-            <option value="light">浅色</option>
-            <option value="dark">深色</option>
-          </select>
+          <FluentSelect v-model="store.settings.theme" :options="themeOptions" />
         </label>
         <label class="field"
           >终端配色
-          <select v-model="store.settings.terminalTheme">
-            <option value="dark">深色</option>
-            <option value="light">浅色</option>
-          </select>
+          <FluentSelect v-model="store.settings.terminalTheme" :options="terminalThemeOptions" />
         </label>
-        <label
+        <label class="check"
           ><input v-model="store.settings.noProfile" type="checkbox" /> 新建终端使用
           -NoProfile（不改系统配置）</label
         >
+        <label class="check"
+          ><input v-model="store.settings.openAtLogin" type="checkbox" /> 开机自动启动</label
+        >
+        <p class="muted">关闭窗口会留在系统托盘，从托盘菜单可以选择退出。</p>
         <p class="muted">数据库：{{ store.info?.dbPath }}</p>
-        <p class="muted">
-          未找到 PowerShell 7 时会提示，并可改用 5.1。当前：{{ store.shellLabel }}
-        </p>
+        <p class="muted">当前 Shell：{{ store.shellLabel }}</p>
         <div class="actions">
           <button class="primary" type="submit">保存设置</button>
+          <button class="ghost" type="button" @click="settingsOpen = false">关闭</button>
           <button class="ghost" type="button" @click="exportBackup">备份数据库</button>
           <button class="ghost" type="button" @click="restoreBackup">恢复数据库</button>
           <button class="ghost" type="button" @click="exportTransfer">导出 JSON</button>
           <button class="ghost" type="button" @click="importTransfer">导入 JSON</button>
         </div>
       </form>
-    </aside>
+    </div>
   </div>
 </template>

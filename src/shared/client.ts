@@ -32,6 +32,7 @@ export interface CommandHubApi {
     create: (input: ProjectInput) => Promise<Result<Project>>
     update: (input: ProjectInput & { id: string }) => Promise<Result<Project>>
     archive: (id: string, archived: boolean) => Promise<Result<Project>>
+    delete: (id: string) => Promise<Result<boolean>>
   }
   commands: {
     search: (query: SearchQuery) => Promise<Result<{ items: CommandSummary[]; sortLabel: string }>>
@@ -70,6 +71,7 @@ export interface CommandHubApi {
     input: (id: string, data: string) => Promise<Result<boolean>>
     ack: (id: string, bytes: number) => Promise<Result<boolean>>
     close: (id: string) => Promise<Result<boolean>>
+    rename: (id: string, title: string) => Promise<Result<SessionInfo>>
     onData: (listener: (payload: { sessionId: string; data: string }) => void) => () => void
     onStatus: (listener: (payload: SessionInfo) => void) => () => void
     onExit: (listener: (payload: { sessionId: string; exitCode: number }) => void) => () => void

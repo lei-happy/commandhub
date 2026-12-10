@@ -39,7 +39,8 @@ const api: CommandHubApi = {
     create: (input) => invoke('projects:create', input),
     update: (input) => invoke('projects:update', input),
     archive: (id: string, archived: boolean): Promise<Result<Project>> =>
-      invoke('projects:archive', { id, archived })
+      invoke('projects:archive', { id, archived }),
+    delete: (id: string): Promise<Result<boolean>> => invoke('projects:delete', { id })
   },
   commands: {
     search: (query: SearchQuery): Promise<Result<{ items: CommandSummary[]; sortLabel: string }>> =>
@@ -88,6 +89,8 @@ const api: CommandHubApi = {
     ack: (id: string, bytes: number): Promise<Result<boolean>> =>
       invoke('terminals:ack', { id, bytes }),
     close: (id: string): Promise<Result<boolean>> => invoke('terminals:close', { id }),
+    rename: (id: string, title: string): Promise<Result<SessionInfo>> =>
+      invoke('terminals:rename', { id, title }),
     onData: (listener: (payload: { sessionId: string; data: string }) => void): (() => void) =>
       subscribe('terminals:data', listener),
     onStatus: (listener: (payload: SessionInfo) => void): (() => void) =>

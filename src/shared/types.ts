@@ -166,6 +166,7 @@ export interface Settings {
   terminalTheme: TerminalTheme
   noProfile: boolean
   preferredShell: PreferredShell
+  openAtLogin: boolean
   locale: 'zh-CN'
 }
 
