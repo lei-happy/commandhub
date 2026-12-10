@@ -138,6 +138,7 @@ export interface ExecutionPlan {
   cwdMismatch: boolean
   cwdKnown: boolean
   shell: ShellKind
+  shellLabel: string
   riskLevel: RiskLevel
   riskReasons: string[]
   sessionState: SessionState | null
@@ -166,12 +167,22 @@ export interface Settings {
   terminalTheme: TerminalTheme
   noProfile: boolean
   preferredShell: PreferredShell
+  shellPath: string | null
   openAtLogin: boolean
   skipRunHint: boolean
   locale: 'zh-CN'
 }
 
+export interface ShellInstall {
+  kind: ShellKind
+  path: string
+  version: string
+  edition: string
+  label: string
+}
+
 export interface ShellDetection {
+  installs: ShellInstall[]
   pwsh: string | null
   powershell: string | null
 }

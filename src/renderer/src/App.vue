@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import VirtualList from './components/VirtualList.vue'
 import CommandEditor from './components/CommandEditor.vue'
@@ -37,8 +37,17 @@ const projectForm = reactive({
 const projectOpen = ref(false)
 const settingsOpen = ref(false)
 const skipRunHintChecked = ref(false)
+const planError = ref('')
+watch(
+  () => store.plan?.id ?? '',
+  () => {
+    planError.value = ''
+  }
+)
 const pendingDelete = ref<{ kind: 'command' | 'project'; id: string; name: string } | null>(null)
-const historyMenu = ref<{ x: number; y: number; id: string } | null>(null)
+const contextMenu = ref<{ x: number; y: number; kind: 'history' | 'command'; id: string } | null>(
+  null
+)
 const clearHistoryOpen = ref(false)
 const projectColors = ['#0067c0', '#0f7b0f', '#c42b1c', '#9a4bd8', '#ca5010', '#038387', '#4c4a48']
 const sortOptions = [
@@ -67,6 +76,29 @@ const terminalThemeOptions = [
   { value: 'dark', label: '深色' },
   { value: 'light', label: '浅色' }
 ]
+const shellChoice = computed({
+  get(): string {
+    const selected = store.settings.shellPath
+    if (!selected) {
+      return ''
+    }
+    const found = store.shells.installs.some(
+      (item) => item.path.toLocaleLowerCase() === selected.toLocaleLowerCase()
+    )
+    return found ? selected : ''
+  },
+  set(value: string): void {
+    const install = store.shells.installs.find(
+      (item) => item.path.toLocaleLowerCase() === value.toLocaleLowerCase()
+    )
+    store.settings.shellPath = install?.path ?? null
+    store.settings.preferredShell = install?.kind ?? 'auto'
+  }
+})
+const shellChoiceOptions = computed(() => [
+  { value: '', label: '自动（优先较新的 PowerShell 7）' },
+  ...store.shells.installs.map((item) => ({ value: item.path, label: item.label }))
+])
 const paletteQuery = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
 const paletteIndex = ref(0)
@@ -203,17 +235,17 @@ watch(
   }
 )
 
-function openHistoryMenu(event: MouseEvent, id: string): void {
-  historyMenu.value = { x: event.clientX, y: event.clientY, id }
+function openContextMenu(event: MouseEvent, kind: 'history' | 'command', id: string): void {
+  contextMenu.value = { x: event.clientX, y: event.clientY, kind, id }
 }
 
-function closeHistoryMenu(): void {
-  historyMenu.value = null
+function closeContextMenu(): void {
+  contextMenu.value = null
 }
 
 async function deleteHistoryItem(): Promise<void> {
-  const id = historyMenu.value?.id
-  historyMenu.value = null
+  const id = contextMenu.value?.kind === 'history' ? contextMenu.value.id : null
+  contextMenu.value = null
   if (!id) {
     return
   }
@@ -238,7 +270,7 @@ onMounted(async () => {
   store.applyTheme()
   settingsReady = true
   window.addEventListener('keydown', onKey)
-  window.addEventListener('pointerdown', closeHistoryMenu)
+  window.addEventListener('pointerdown', closeContextMenu)
   window.commandhub.app.onConfirmQuit((sessions) => {
     store.quitSessions = sessions
   })
@@ -248,7 +280,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
-  window.removeEventListener('pointerdown', closeHistoryMenu)
+  window.removeEventListener('pointerdown', closeContextMenu)
 })
 
 function pageTitle(): string {
@@ -301,11 +333,25 @@ async function saveDraft(): Promise<void> {
   await store.saveCommand({ ...draft, tags: [...draft.tags] })
 }
 
-function askDeleteCommand(): void {
-  if (!draft.id) {
+async function deleteCommandItem(): Promise<void> {
+  const id = contextMenu.value?.kind === 'command' ? contextMenu.value.id : null
+  contextMenu.value = null
+  if (!id) {
     return
   }
-  pendingDelete.value = { kind: 'command', id: draft.id, name: draft.title }
+  const result = await window.commandhub.commands.delete(id)
+  if (!result.ok) {
+    store.message = result.error.message
+    return
+  }
+  if (draft.id === id) {
+    store.detailOpen = false
+    draft.id = undefined
+    store.detail = null
+    store.selectedId = null
+  }
+  store.message = '命令已删除'
+  await store.refreshCommands()
 }
 
 function askDeleteProject(): void {
@@ -322,21 +368,6 @@ async function confirmDelete(): Promise<void> {
     return
   }
   pendingDelete.value = null
-  if (target.kind === 'command') {
-    const result = await window.commandhub.commands.delete(target.id)
-    if (!result.ok) {
-      store.message = result.error.message
-      return
-    }
-    if (draft.id === target.id) {
-      draft.id = undefined
-      store.detail = null
-      store.selectedId = null
-    }
-    store.message = '命令已删除'
-    await store.refreshCommands()
-    return
-  }
   const result = await window.commandhub.projects.delete(target.id)
   if (!result.ok) {
     store.message = result.error.message
@@ -346,6 +377,7 @@ async function confirmDelete(): Promise<void> {
     selectScope('all')
   }
   if (draft.projectId === target.id) {
+    store.detailOpen = false
     draft.id = undefined
     store.detail = null
     store.selectedId = null
@@ -455,11 +487,13 @@ async function continuePlan(): Promise<void> {
     }
   }
   skipRunHintChecked.value = false
-  await store.confirmPlan()
+  const error = await store.confirmPlan()
+  planError.value = error ?? ''
 }
 
 async function cancelPlan(): Promise<void> {
   skipRunHintChecked.value = false
+  planError.value = ''
   store.plan = null
 }
 
@@ -673,6 +707,7 @@ async function restoreBackup(): Promise<void> {
                 class="cmd-row"
                 :class="{ active: item.id === store.selectedId }"
                 @click="store.openCommand(item.id)"
+                @contextmenu.prevent="openContextMenu($event, 'command', item.id)"
               >
                 <div class="cmd-main">
                   <div class="cmd-title">{{ item.favorite ? '★ ' : '' }}{{ item.title }}</div>
@@ -694,7 +729,7 @@ async function restoreBackup(): Promise<void> {
               <button
                 class="cmd-row history-row"
                 @click="useHistory(item)"
-                @contextmenu.prevent="openHistoryMenu($event, item.id)"
+                @contextmenu.prevent="openContextMenu($event, 'history', item.id)"
               >
                 <div class="cmd-main">
                   <div class="cmd-title">
@@ -729,12 +764,18 @@ async function restoreBackup(): Promise<void> {
     </footer>
 
     <div
-      v-if="historyMenu"
+      v-if="contextMenu"
       class="context-menu"
-      :style="{ left: `${historyMenu.x}px`, top: `${historyMenu.y}px` }"
+      :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
       @pointerdown.stop
     >
-      <button type="button" class="danger" @click="deleteHistoryItem">删除这条记录</button>
+      <button
+        type="button"
+        class="danger"
+        @click="contextMenu.kind === 'command' ? deleteCommandItem() : deleteHistoryItem()"
+      >
+        {{ contextMenu.kind === 'command' ? '删除这条命令' : '删除这条记录' }}
+      </button>
     </div>
 
     <div v-if="clearHistoryOpen" class="modal-back">
@@ -801,9 +842,6 @@ async function restoreBackup(): Promise<void> {
               独立进程
             </button>
             <button class="ghost" type="button" @click="copyBody">{{ t('copy') }}</button>
-            <button v-if="draft.id" class="danger" type="button" @click="askDeleteCommand">
-              删除命令
-            </button>
           </div>
         </form>
     </div>
@@ -873,7 +911,7 @@ async function restoreBackup(): Promise<void> {
       <div class="modal">
         <strong>确认操作</strong>
         <p>{{ store.plan.note }}</p>
-        <p>Shell：{{ store.plan.shell === 'pwsh' ? 'PowerShell 7' : 'Windows PowerShell 5.1' }}</p>
+        <p>Shell：{{ store.plan.shellLabel }}</p>
         <p>目录：{{ store.plan.cwd || '未指定' }}</p>
         <p v-if="store.plan.sessionTitle">
           终端：{{ store.plan.sessionTitle }}（{{ store.plan.sessionState || '未知' }}）
@@ -885,6 +923,7 @@ async function restoreBackup(): Promise<void> {
           <li v-for="reason in store.plan.riskReasons" :key="reason">{{ reason }}</li>
         </ul>
         <pre class="mono">{{ store.plan.body }}</pre>
+        <p v-if="planError" class="risk">{{ planError }}</p>
         <label v-if="store.plan.riskLevel === 'normal' && !store.plan.cwdMismatch" class="check">
           <input v-model="skipRunHintChecked" type="checkbox" /> 下次不再提示
         </label>
@@ -945,11 +984,10 @@ async function restoreBackup(): Promise<void> {
 
     <div v-if="pendingDelete" class="modal-back">
       <div class="modal">
-        <strong>{{ pendingDelete.kind === 'project' ? '删除项目' : '删除命令' }}</strong>
-        <p v-if="pendingDelete.kind === 'project'">
+        <strong>删除项目</strong>
+        <p>
           删除「{{ pendingDelete.name }}」后，这个项目里的命令会一起移除。历史记录会保留，但不再归到该项目。
         </p>
-        <p v-else>删除「{{ pendingDelete.name }}」。已经产生的历史记录会保留。</p>
         <div class="actions">
           <button class="danger" type="button" @click="confirmDelete">删除</button>
           <button class="ghost" type="button" @click="pendingDelete = null">取消</button>
@@ -984,6 +1022,18 @@ async function restoreBackup(): Promise<void> {
           >终端配色
           <FluentSelect v-model="store.settings.terminalTheme" :options="terminalThemeOptions" />
         </label>
+        <label class="field"
+          >默认 PowerShell
+          <FluentSelect v-model="shellChoice" :options="shellChoiceOptions" />
+        </label>
+        <div class="shell-list">
+          <span>本机已安装</span>
+          <p v-if="store.shells.installs.length === 0" class="shell-path">没有检测到 PowerShell。</p>
+          <div v-for="item in store.shells.installs" :key="item.path">
+            <strong>{{ item.label }}</strong>
+            <p class="shell-path">{{ item.path }}</p>
+          </div>
+        </div>
         <label class="check"
           ><input v-model="store.settings.noProfile" type="checkbox" /> 新建终端使用
           -NoProfile（不改系统配置）</label
@@ -991,9 +1041,12 @@ async function restoreBackup(): Promise<void> {
         <label class="check"
           ><input v-model="store.settings.openAtLogin" type="checkbox" /> 开机自动启动</label
         >
+        <label class="check"
+          ><input v-model="store.settings.skipRunHint" type="checkbox" />
+          运行普通命令前不再确认</label
+        >
         <p class="muted">关闭窗口会留在系统托盘，从托盘菜单可以选择退出。</p>
         <p class="muted">数据库：{{ store.info?.dbPath }}</p>
-        <p class="muted">当前 Shell：{{ store.shellLabel }}</p>
         <div class="actions">
           <button class="primary" type="submit">保存设置</button>
           <button class="ghost" type="button" @click="settingsOpen = false">关闭</button>

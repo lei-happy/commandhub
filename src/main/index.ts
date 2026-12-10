@@ -50,7 +50,7 @@ app.whenReady().then(async () => {
   }
 
   database = openDatabase(databasePath(userData))
-  sessions = new SessionManager(userData)
+  sessions = new SessionManager()
   const execution = new ExecutionService(sessions, userData, () => {
     if (!database) {
       throw new Error('database closed')

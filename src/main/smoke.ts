@@ -28,7 +28,7 @@ export async function runSmoke(userData: string): Promise<SmokeReport> {
   db.close()
 
   const shells = detectShells()
-  const sessions = new SessionManager(userData)
+  const sessions = new SessionManager()
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'commandhub-m0-'))
   const report: SmokeReport = {
     sqlite,

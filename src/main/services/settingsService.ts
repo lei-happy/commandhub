@@ -6,6 +6,7 @@ const DEFAULTS: Settings = {
   terminalTheme: 'dark',
   noProfile: false,
   preferredShell: 'auto',
+  shellPath: null,
   openAtLogin: false,
   skipRunHint: false,
   locale: 'zh-CN'
@@ -27,6 +28,9 @@ export function getSettings(db: AppDatabase): Settings {
       stored[row.key] = JSON.parse(row.value) as never
     } else if (row.key === 'noProfile' || row.key === 'openAtLogin' || row.key === 'skipRunHint') {
       stored[row.key] = JSON.parse(row.value) as boolean
+    } else if (row.key === 'shellPath') {
+      const value = JSON.parse(row.value) as unknown
+      stored.shellPath = typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
     }
   }
   return { ...DEFAULTS, ...stored }

@@ -1,19 +1,17 @@
-import fs from 'node:fs'
-import path from 'node:path'
 
 const SCRIPT = `
 $ErrorActionPreference = 'Continue'
 try {
-  if (-not $script:ChInstalled) {
-    $script:ChInstalled = $true
-    $script:ChPrompts = 0
-    try { $script:ChOriginalPrompt = $function:Prompt } catch { $script:ChOriginalPrompt = $null }
+  if (-not $global:ChInstalled) {
+    $global:ChInstalled = $true
+    $global:ChPrompts = 0
+    try { $global:ChOriginalPrompt = $function:Prompt } catch { $global:ChOriginalPrompt = $null }
     function global:Prompt {
       $previousOk = $?
       $previousCode = 0
       if (Test-Path variable:global:LASTEXITCODE) { $previousCode = $global:LASTEXITCODE }
-      $script:ChPrompts = $script:ChPrompts + 1
-      if ($script:ChPrompts -gt 1) {
+      $global:ChPrompts = $global:ChPrompts + 1
+      if ($global:ChPrompts -gt 1) {
         $flag = 'True'
         if (-not $previousOk) { $flag = 'False' }
         Write-Host -NoNewline "$([char]27)]7771;D;$previousCode;$flag$([char]7)"
@@ -24,7 +22,7 @@ try {
       Write-Host -NoNewline "$([char]27)]7771;A$([char]7)"
       $text = 'PS> '
       try {
-        if ($script:ChOriginalPrompt) { $text = & $script:ChOriginalPrompt }
+        if ($global:ChOriginalPrompt) { $text = & $global:ChOriginalPrompt }
       } catch {
         $text = 'PS> '
       }
@@ -38,15 +36,8 @@ try {
 }
 `.trim()
 
-export function ensureIntegrationScript(userData: string): string {
-  const dir = path.join(userData, 'shell')
-  fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, 'commandhub-integration.ps1')
-  const body = `\uFEFF${SCRIPT}\r\n`
-  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== body) {
-    fs.writeFileSync(file, body, 'utf8')
-  }
-  return file
+export function encodePowerShellCommand(source: string): string {
+  return Buffer.from(source, 'utf16le').toString('base64')
 }
 
 export function quotePowerShell(value: string): string {
@@ -56,16 +47,17 @@ export function quotePowerShell(value: string): string {
 export function buildShellArgs(
   shell: 'pwsh' | 'powershell',
   cwd: string,
-  scriptPath: string,
   noProfile: boolean
 ): string[] {
-  const dot = `. ${quotePowerShell(scriptPath)}`
-  if (shell === 'pwsh') {
-    const args = noProfile ? ['-NoProfile'] : []
-    args.push('-NoExit', '-WorkingDirectory', cwd, '-Command', dot)
-    return args
-  }
+  const source =
+    shell === 'powershell'
+      ? `Set-Location -LiteralPath ${quotePowerShell(cwd)}\r\n${SCRIPT}`
+      : SCRIPT
   const args = noProfile ? ['-NoProfile'] : []
-  args.push('-NoExit', '-Command', `Set-Location -LiteralPath ${quotePowerShell(cwd)}; ${dot}`)
+  args.push('-NoExit')
+  if (shell === 'pwsh') {
+    args.push('-WorkingDirectory', cwd)
+  }
+  args.push('-EncodedCommand', encodePowerShellCommand(source))
   return args
 }

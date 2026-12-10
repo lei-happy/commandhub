@@ -79,7 +79,13 @@ export class ExecutionService {
     const project = projectId ? getProject(db, projectId) : null
     const commandType = detectCommandType(body)
     const shellChoice = input.shell ?? command?.shellType ?? 'inherit'
-    const resolved = resolveShell(shellChoice, project?.defaultShell ?? 'pwsh', detectShells())
+    const settings = getSettings(db)
+    const resolved = resolveShell(
+      shellChoice,
+      project?.defaultShell ?? 'pwsh',
+      detectShells(),
+      settings.shellPath
+    )
     const expected = input.cwdOverride || command?.cwdOverride || project?.rootPath || null
     if ((input.mode === 'run-subprocess' || input.mode === 'new-session') && expected) {
       assertExistingDirectory(expected)
@@ -105,6 +111,7 @@ export class ExecutionService {
       cwdMismatch,
       cwdKnown: session ? session.cwd !== null : expected !== null,
       shell: resolved.kind,
+      shellLabel: resolved.label,
       riskLevel: risk.level,
       riskReasons: risk.reasons,
       sessionState: session?.state ?? null,
@@ -143,7 +150,15 @@ export class ExecutionService {
     if (stored.plan.cwdMismatch && !input.cwdMismatch) {
       throw new AppError('cwd_mismatch', '终端目录和命令目录不一致，需要确认后才能继续')
     }
+    const result = await this.dispatch(stored, input)
     this.plans.delete(input.planId)
+    return result
+  }
+
+  private dispatch(
+    stored: StoredPlan,
+    input: { manualIdle: boolean }
+  ): Promise<ExecutionResult> | ExecutionResult {
     switch (stored.plan.mode) {
       case 'fill':
         return this.fill(stored, input.manualIdle)
@@ -201,13 +216,20 @@ export class ExecutionService {
     }
   }
 
-  private runInSession(stored: StoredPlan): ExecutionResult {
+  private async runInSession(stored: StoredPlan): Promise<ExecutionResult> {
     if (!stored.plan.sessionId) {
       throw new AppError('no_session', '请先选择一个终端')
     }
-    const session = this.sessions.get(stored.plan.sessionId)
+    let session = this.sessions.get(stored.plan.sessionId)
+    if (session.state === 'starting') {
+      await this.sessions.waitForIdle(session.id, 8_000)
+      session = this.sessions.get(session.id)
+    }
     if (session.state !== 'idle' || !session.integration) {
-      throw new AppError('not_idle', '只在已确认空闲的本地终端执行。当前状态不允许发送。')
+      throw new AppError(
+        'not_idle',
+        '终端还没有进入空闲，命令没有发送。请等提示符出现后再继续，或新建一个终端。'
+      )
     }
     const invocation = this.invocationLine(stored.body)
     const run = this.startRun(stored, session.cwd, 'running')
@@ -236,7 +258,8 @@ export class ExecutionService {
       cwd,
       cols: 120,
       rows: 30,
-      noProfile: getSettings(this.database()).noProfile
+      noProfile: getSettings(this.database()).noProfile,
+      shellLabel: stored.plan.shellLabel
     })
     const idle = await this.sessions.waitForIdle(created.id, 12_000)
     const fresh = this.sessions.get(created.id)

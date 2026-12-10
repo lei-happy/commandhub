@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
 import { AppError } from '@shared/errors'
 import type { SessionInfo, SessionState, ShellKind } from '@shared/types'
-import { buildShellArgs, ensureIntegrationScript } from './integration'
+import { buildShellArgs } from './integration'
 import { pullMarkers } from './markers'
 
 interface LiveSession {
@@ -27,10 +27,6 @@ interface LiveSession {
 export class SessionManager extends EventEmitter {
   private readonly sessions = new Map<string, LiveSession>()
 
-  constructor(private readonly userData: string) {
-    super()
-  }
-
   list(): SessionInfo[] {
     return [...this.sessions.values()].map((session) => this.snapshot(session))
   }
@@ -48,9 +44,12 @@ export class SessionManager extends EventEmitter {
     cols: number
     rows: number
     noProfile: boolean
+    shellLabel?: string
   }): SessionInfo {
     const id = randomUUID()
-    const title = `${input.shell === 'pwsh' ? 'PowerShell 7' : 'Windows PowerShell'} · ${input.projectName}`
+    const shellName =
+      input.shellLabel ?? (input.shell === 'pwsh' ? 'PowerShell 7' : 'Windows PowerShell')
+    const title = `${shellName} · ${input.projectName}`
     const session: LiveSession = {
       id,
       shell: input.shell,
@@ -69,8 +68,7 @@ export class SessionManager extends EventEmitter {
       paused: false
     }
     try {
-      const script = ensureIntegrationScript(this.userData)
-      const args = buildShellArgs(input.shell, input.cwd, script, input.noProfile)
+      const args = buildShellArgs(input.shell, input.cwd, input.noProfile)
       session.pty = pty.spawn(input.shellPath, args, {
         name: 'xterm-256color',
         cols: input.cols,

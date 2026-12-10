@@ -117,6 +117,12 @@ export const settingsSchema = z.object({
   terminalTheme: z.enum(['dark', 'light']),
   noProfile: z.boolean(),
   preferredShell: z.enum(['auto', 'pwsh', 'powershell']),
+  shellPath: z
+    .string()
+    .max(1024)
+    .nullable()
+    .default(null)
+    .transform((value) => (value && value.trim().length > 0 ? value.trim() : null)),
   openAtLogin: z.boolean().default(false),
   skipRunHint: z.boolean().default(false),
   locale: z.literal('zh-CN')

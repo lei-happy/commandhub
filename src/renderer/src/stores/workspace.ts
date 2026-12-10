@@ -22,6 +22,7 @@ const defaultSettings: Settings = {
   terminalTheme: 'dark',
   noProfile: false,
   preferredShell: 'auto',
+  shellPath: null,
   openAtLogin: false,
   skipRunHint: false,
   locale: 'zh-CN'
@@ -41,7 +42,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const activeSessionId = ref<string | null>(null)
   const settings = ref<Settings>({ ...defaultSettings })
   const info = ref<AppInfo | null>(null)
-  const shells = ref<ShellDetection>({ pwsh: null, powershell: null })
+  const shells = ref<ShellDetection>({ installs: [], pwsh: null, powershell: null })
   const history = ref<HistoryEntry[]>([])
   const historyQuery = ref('')
   const paletteOpen = ref(false)
@@ -62,13 +63,20 @@ export const useWorkspace = defineStore('workspace', () => {
     () => sessions.value.find((session) => session.id === activeSessionId.value) ?? null
   )
   const shellLabel = computed(() => {
-    if (shells.value.pwsh) {
-      return 'PowerShell 7'
+    const installs = shells.value.installs
+    const selected = settings.value.shellPath
+      ? installs.find(
+          (item) => item.path.toLocaleLowerCase() === settings.value.shellPath?.toLocaleLowerCase()
+        )
+      : null
+    if (selected) {
+      return selected.label
     }
-    if (shells.value.powershell) {
-      return 'Windows PowerShell 5.1'
-    }
-    return '未找到 PowerShell'
+    return (
+      installs.find((item) => item.kind === 'pwsh')?.label ??
+      installs.find((item) => item.kind === 'powershell')?.label ??
+      '未找到 PowerShell'
+    )
   })
 
   async function boot(): Promise<void> {
@@ -197,8 +205,6 @@ export const useWorkspace = defineStore('workspace', () => {
       message.value = result.error.message
       return
     }
-    plan.value = result.data
-    planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
     const routine =
       settings.value.skipRunHint &&
       result.data.riskLevel === 'normal' &&
@@ -206,8 +212,12 @@ export const useWorkspace = defineStore('workspace', () => {
       result.data.commandType === 'single' &&
       (mode === 'new-session' || result.data.sessionState === 'idle')
     if (routine) {
-      await confirmPlan()
+      message.value = mode === 'new-session' ? '正在新建终端并运行' : '正在运行'
+      await finishExecution(result.data.id, { danger: false, cwdMismatch: false, manualIdle: false })
+      return
     }
+    plan.value = result.data
+    planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
   }
 
   async function prepare(mode: ExecutionPlan['mode'], manualBody?: string): Promise<void> {
@@ -228,24 +238,32 @@ export const useWorkspace = defineStore('workspace', () => {
     planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
   }
 
-  async function confirmPlan(): Promise<void> {
-    if (!plan.value) {
-      return
-    }
-    const result = await window.commandhub.execution.execute({
-      planId: plan.value.id,
-      ...planAcks.value
-    })
+  async function finishExecution(
+    planId: string,
+    acks: { danger: boolean; cwdMismatch: boolean; manualIdle: boolean }
+  ): Promise<string | null> {
+    const result = await window.commandhub.execution.execute({ planId, ...acks })
     if (!result.ok) {
       message.value = result.error.message
-      return
+      return result.error.message
     }
     runResult.value = result.data
     message.value = result.data.message
-    plan.value = null
     if (result.data.runId) {
       await refreshCommands()
     }
+    return null
+  }
+
+  async function confirmPlan(): Promise<string | null> {
+    if (!plan.value) {
+      return '没有可确认的操作'
+    }
+    const error = await finishExecution(plan.value.id, { ...planAcks.value })
+    if (!error) {
+      plan.value = null
+    }
+    return error
   }
 
   function applyTheme(): void {

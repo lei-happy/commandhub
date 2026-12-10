@@ -171,16 +171,19 @@ export function registerIpc(host: Host): void {
     const db = host.getDb()
     const settings = getSettings(db)
     const project = input.projectId ? getProject(db, input.projectId) : null
+    const detected = detectShells()
     const shell = resolveShell(
       input.shell ?? settings.preferredShell,
       project?.defaultShell ?? 'pwsh',
-      detectShells()
+      detected,
+      settings.shellPath
     )
     const cwd = input.cwd ?? project?.rootPath ?? homeDirectory()
     assertExistingDirectory(cwd)
     return host.sessions.create({
       shell: shell.kind,
       shellPath: shell.path,
+      shellLabel: shell.label,
       projectId: project?.id ?? null,
       projectName: project?.name ?? '未绑定项目',
       cwd,
