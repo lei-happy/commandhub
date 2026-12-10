@@ -40,15 +40,28 @@ interface CommandRow {
   title_norm: string
   meta_norm: string
   body_norm: string
+  body_head?: string
   created_at: string
   updated_at: string
+}
+
+function commandPreview(body: string | undefined): string {
+  const line =
+    (body ?? '')
+      .split(/\r?\n/)
+      .map((item) => item.trim())
+      .find((item) => item.length > 0) ?? ''
+  if (line.length <= 80) {
+    return line
+  }
+  return `${line.slice(0, 80)}…`
 }
 
 const SUMMARY_SQL = `
   SELECT
     c.id, c.project_id, c.category_id, c.title, c.description, c.command_type, c.shell_type,
     c.cwd_override, c.risk_level, c.favorite, c.is_sample, c.use_count, c.last_used_at,
-    c.title_norm, c.meta_norm, c.body_norm, c.created_at, c.updated_at,
+    c.title_norm, c.meta_norm, c.body_norm, substr(c.body, 1, 240) AS body_head, c.created_at, c.updated_at,
     p.name AS project_name, p.kind AS project_kind,
     cat.name AS category_name
   FROM commands c
@@ -100,7 +113,8 @@ function toSummary(row: CommandRow, tags: string[], rank: number): CommandSummar
     lastUsedAt: row.last_used_at,
     updatedAt: row.updated_at,
     tags,
-    rank
+    rank,
+    preview: commandPreview(row.body_head ?? row.body)
   }
 }
 

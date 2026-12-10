@@ -25,22 +25,26 @@ function themeExtension(): ReturnType<typeof EditorView.theme> {
   return EditorView.theme({
     '&': {
       height: '100%',
-      backgroundColor: dark ? '#1e1e1e' : '#f6f8fa',
-      color: dark ? '#d4d4d4' : '#1a1a1a'
+      backgroundColor: dark ? '#1d2025' : '#f2f3fb',
+      color: dark ? '#e1e2ea' : '#191c21'
     },
     '.cm-scroller': {
       height: '100%',
       overflow: 'auto',
-      fontFamily: '"Cascadia Mono", Consolas, monospace'
+      fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace'
     },
-    '.cm-content': { fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: '13px', padding: '8px 0' },
+    '.cm-content': {
+      fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+      fontSize: '13px',
+      padding: '8px 0'
+    },
     '.cm-gutters': {
-      backgroundColor: dark ? '#252526' : '#eef1f4',
-      color: dark ? '#858585' : '#6e7781',
-      borderRight: dark ? '1px solid #333' : '1px solid #d8dee4'
+      backgroundColor: dark ? '#101319' : '#e6e8f0',
+      color: dark ? '#8b919d' : '#717783',
+      borderRight: dark ? '1px solid #414752' : '1px solid #c1c6d4'
     },
-    '.cm-activeLine': { backgroundColor: dark ? '#2a2d2e' : '#e8f1fb' },
-    '.cm-placeholder': { color: dark ? '#6e6e6e' : '#8c959f' }
+    '.cm-activeLine': { backgroundColor: dark ? '#272a30' : '#dbe7ff' },
+    '.cm-placeholder': { color: dark ? '#8b919d' : '#717783' }
   })
 }
 

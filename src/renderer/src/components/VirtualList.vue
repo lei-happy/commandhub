@@ -34,7 +34,12 @@ onBeforeUnmount(() => observer?.disconnect())
   <div ref="scroller" class="vlist" @scroll="onScroll">
     <div :style="{ height: `${total}px`, position: 'relative' }">
       <div :style="{ transform: `translateY(${offset}px)` }">
-        <div v-for="(item, index) in slice" :key="item.id">
+        <div
+          v-for="(item, index) in slice"
+          :key="item.id"
+          class="vlist-row"
+          :style="{ height: `${props.itemHeight}px` }"
+        >
           <slot :item="item" :index="start + index" />
         </div>
       </div>

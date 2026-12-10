@@ -58,6 +58,7 @@ export interface CommandSummary {
   updatedAt: string
   tags: string[]
   rank: number
+  preview: string
 }
 
 export interface CommandDetail extends CommandSummary {

@@ -1,11 +1,35 @@
 import { app, BrowserWindow, nativeTheme, shell } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { is } from '@electron-toolkit/utils'
 import type { ThemeMode } from '@shared/types'
 
-function symbolColor(theme: ThemeMode): string {
-  const dark = theme === 'dark' || (theme === 'system' && nativeTheme.shouldUseDarkColors)
-  return dark ? '#ffffff' : '#1a1a1a'
+function chromePaint(): { background: string; symbol: string } {
+  const dark = nativeTheme.shouldUseDarkColors
+  return dark
+    ? { background: '#101319', symbol: '#E1E2EA' }
+    : { background: '#F2F3FB', symbol: '#191C21' }
+}
+
+function paintChrome(window: BrowserWindow): void {
+  if (window.isDestroyed()) {
+    return
+  }
+  const paint = chromePaint()
+  window.setBackgroundColor(paint.background)
+  window.setTitleBarOverlay({
+    color: '#00000000',
+    symbolColor: paint.symbol,
+    height: 48
+  })
+}
+
+function windowIcon(): string {
+  const packaged = join(process.resourcesPath, 'icon.ico')
+  if (existsSync(packaged)) {
+    return packaged
+  }
+  return join(app.getAppPath(), 'build', 'icon.ico')
 }
 
 export function createMainWindow(theme: ThemeMode): BrowserWindow {
@@ -17,14 +41,13 @@ export function createMainWindow(theme: ThemeMode): BrowserWindow {
     minHeight: 680,
     show: false,
     autoHideMenuBar: true,
-    backgroundMaterial: 'mica',
-    backgroundColor: '#00000000',
-    icon: join(app.getAppPath(), 'build', 'icon.ico'),
+    backgroundColor: chromePaint().background,
+    icon: windowIcon(),
     title: 'CommandHub',
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: '#00000000',
-      symbolColor: symbolColor(theme),
+      symbolColor: chromePaint().symbol,
       height: 48
     },
     webPreferences: {
@@ -49,6 +72,14 @@ export function createMainWindow(theme: ThemeMode): BrowserWindow {
     }
   })
 
+  const repaint = (): void => {
+    paintChrome(window)
+  }
+  nativeTheme.on('updated', repaint)
+  window.on('closed', () => {
+    nativeTheme.removeListener('updated', repaint)
+  })
+
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     window.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -67,9 +98,5 @@ export async function openExternalUrl(url: string): Promise<void> {
 
 export function applyTheme(window: BrowserWindow, theme: ThemeMode): void {
   nativeTheme.themeSource = theme
-  window.setTitleBarOverlay({
-    color: '#00000000',
-    symbolColor: symbolColor(theme),
-    height: 48
-  })
+  paintChrome(window)
 }

@@ -18,11 +18,14 @@ asarUnpack:
   - '**/node_modules/better-sqlite3/**'
 win:
   executableName: CommandHub
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
         - x64
 nsis:
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
   oneClick: false
   perMachine: false
   allowElevation: false

@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useWorkspace } from '../stores/workspace'
+import Icon from './Icon.vue'
 
 const store = useWorkspace()
 const host = ref<HTMLElement | null>(null)
@@ -13,11 +14,26 @@ const pendingClose = ref<{ id: string; title: string } | null>(null)
 const terms = new Map<string, { term: Terminal; fit: FitAddon; el: HTMLElement }>()
 let stops: Array<() => void> = []
 
-function theme(): { background: string; foreground: string; cursor: string } {
+function theme(): {
+  background: string
+  foreground: string
+  cursor: string
+  selectionBackground: string
+} {
   const dark = store.settings.terminalTheme === 'dark'
   return dark
-    ? { background: '#1e1e1e', foreground: '#e8eaed', cursor: '#e8eaed' }
-    : { background: '#ffffff', foreground: '#1b1e24', cursor: '#1b1e24' }
+    ? {
+        background: '#0B0E14',
+        foreground: '#E6EDF3',
+        cursor: '#38BDF8',
+        selectionBackground: '#164E63'
+      }
+    : {
+        background: '#F9F9FF',
+        foreground: '#191C21',
+        cursor: '#004F96',
+        selectionBackground: '#DBE7FF'
+      }
 }
 
 function ensure(id: string): void {
@@ -200,7 +216,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="dock"
-    :style="{ height: store.terminalCollapsed ? '36px' : `${store.terminalHeight}px` }"
+    :style="{ height: store.terminalCollapsed ? '40px' : `${store.terminalHeight}px` }"
   >
     <div class="dock-resizer" @pointerdown="startResize" />
     <div class="dock-head">
@@ -221,24 +237,51 @@ onBeforeUnmount(() => {
             @click="store.activeSessionId = session.id"
             @dblclick.stop="startRename(session.id, session.title)"
           >
+            <Icon name="terminal" :size="16" />
             {{ session.title }}
           </button>
-          <button class="tab-close" type="button" title="关闭终端" @click.stop="requestClose(session)">
-            ×
+          <button
+            class="tab-close"
+            type="button"
+            aria-label="关闭终端标签"
+            @click.stop="requestClose(session)"
+          >
+            <Icon name="close" :size="14" />
           </button>
         </span>
       </template>
-      <button class="text-btn" @click="store.createTerminal()">新建终端</button>
+      <button class="text-btn" @click="store.createTerminal()">
+        <Icon name="add" :size="16" />
+        新建终端
+      </button>
       <span class="spacer" />
       <button class="text-btn" @click="store.terminalCollapsed = !store.terminalCollapsed">
+        <Icon
+          :name="store.terminalCollapsed ? 'keyboard_arrow_up' : 'keyboard_arrow_down'"
+          :size="16"
+        />
         {{ store.terminalCollapsed ? '展开' : '折叠' }}
       </button>
     </div>
     <div v-show="!store.terminalCollapsed" ref="host" class="term-wrap" />
     <div v-if="pendingClose" class="modal-back">
       <div class="modal">
-        <strong>关闭终端</strong>
-        <p>「{{ pendingClose.title }}」仍在运行。关闭后，这个会话里的进程会结束。已经脱离会话的子进程可能还会留下。</p>
+        <div class="dialog-head">
+          <strong>关闭终端</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="pendingClose = null"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
+        <p>
+          「{{
+            pendingClose.title
+          }}」仍在运行。关闭后，这个会话里的进程会结束。已经脱离会话的子进程可能还会留下。
+        </p>
         <div class="actions">
           <button class="danger" type="button" @click="closeNow(pendingClose.id)">关闭</button>
           <button class="ghost" type="button" @click="pendingClose = null">取消</button>

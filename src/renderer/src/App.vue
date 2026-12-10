@@ -6,6 +6,8 @@ import CommandEditor from './components/CommandEditor.vue'
 import FluentSelect from './components/FluentSelect.vue'
 import RadioGroup from './components/RadioGroup.vue'
 import TerminalDock from './components/TerminalDock.vue'
+import EmptyState from './components/EmptyState.vue'
+import Icon from './components/Icon.vue'
 import appIcon from './assets/app-icon.png'
 import { useWorkspace } from './stores/workspace'
 import type { CommandInput, CommandSummary, HistoryPreview, Project } from '@shared/types'
@@ -276,7 +278,7 @@ onMounted(async () => {
   })
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   media.addEventListener('change', () => store.applyTheme())
-  })
+})
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
@@ -300,6 +302,13 @@ function pageTitle(): string {
       return neverScope
     }
   }
+}
+
+function pageSubtitle(): string {
+  if (store.scope === 'history') {
+    return `共 ${store.history.length} 条 · 记录每次终端执行与工作目录`
+  }
+  return `排序：${store.sortLabel} · 共 ${store.commands.length} 条命令`
 }
 
 function selectScope(scope: typeof store.scope, id: string | null = null): void {
@@ -581,186 +590,240 @@ async function restoreBackup(): Promise<void> {
 <template>
   <div class="app">
     <header class="titlebar">
-      <img class="app-icon" :src="appIcon" alt="" />
-      <strong class="brand">{{ t('appName') }}</strong>
+      <div class="brand-lockup">
+        <img class="app-icon" :src="appIcon" alt="" />
+        <strong class="brand">{{ t('appName') }}</strong>
+      </div>
       <button class="search-btn" @click="store.paletteOpen = true">
-        <span>{{ t('search') }}</span>
+        <span class="search-btn-label">
+          <Icon name="search" :size="16" />
+          <span>{{ t('search') }}</span>
+        </span>
         <span class="kbd">{{ t('searchHint') }}</span>
       </button>
-      <button class="text-btn" @click="settingsOpen = !settingsOpen">{{ t('settings') }}</button>
+      <button class="text-btn settings-btn" @click="settingsOpen = !settingsOpen">
+        <Icon name="settings" :size="16" />
+        {{ t('settings') }}
+      </button>
     </header>
     <div class="workspace">
       <aside class="nav" :class="{ collapsed: store.navCollapsed }">
-        <div class="nav-label">工作台</div>
-        <button
-          class="nav-item"
-          :class="{ active: store.scope === 'all' }"
-          @click="selectScope('all')"
-        >
-          {{ t('allCommands') }}
-        </button>
-        <button
-          class="nav-item"
-          :class="{ active: store.scope === 'favorites' }"
-          @click="selectScope('favorites')"
-        >
-          {{ t('favorites') }}
-        </button>
-        <button
-          class="nav-item"
-          :class="{ active: store.scope === 'recent' }"
-          @click="selectScope('recent')"
-        >
-          {{ t('recent') }}
-        </button>
-        <button
-          class="nav-item"
-          :class="{ active: store.scope === 'history' }"
-          @click="selectScope('history')"
-        >
-          {{ t('history') }}
-        </button>
-        <div class="nav-label">{{ t('projects') }}</div>
-        <button
-          v-for="project in store.projects"
-          :key="project.id"
-          class="nav-item"
-          :class="{ active: store.scope === 'project' && store.projectId === project.id }"
-          @click="selectScope('project', project.id)"
-          @dblclick="openProjectForm(project)"
-        >
-          <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true">
-            <path
-              :fill="project.color"
-              d="M2 3.2A1.2 1.2 0 0 1 3.2 2h3.1c.3 0 .6.12.8.34L8.2 3.5h4.6A1.2 1.2 0 0 1 14 4.7v7.1a1.2 1.2 0 0 1-1.2 1.2H3.2A1.2 1.2 0 0 1 2 11.8V3.2Z"
-            />
-          </svg>
-          <span class="nav-name">{{ project.name }}</span>
-        </button>
-        <button class="text-btn" @click="openProjectForm()">{{ t('newProject') }}</button>
+        <nav aria-label="工作台">
+          <div class="nav-label">工作台</div>
+          <button
+            class="nav-item"
+            :class="{ active: store.scope === 'all' }"
+            @click="selectScope('all')"
+          >
+            <Icon name="terminal" :size="18" />
+            {{ t('allCommands') }}
+          </button>
+          <button
+            class="nav-item"
+            :class="{ active: store.scope === 'favorites' }"
+            @click="selectScope('favorites')"
+          >
+            <Icon name="star" :size="18" />
+            {{ t('favorites') }}
+          </button>
+          <button
+            class="nav-item"
+            :class="{ active: store.scope === 'recent' }"
+            @click="selectScope('recent')"
+          >
+            <Icon name="schedule" :size="18" />
+            {{ t('recent') }}
+          </button>
+          <button
+            class="nav-item"
+            :class="{ active: store.scope === 'history' }"
+            @click="selectScope('history')"
+          >
+            <Icon name="history" :size="18" />
+            {{ t('history') }}
+          </button>
+        </nav>
+        <nav aria-label="项目空间">
+          <div class="nav-label">{{ t('projects') }}</div>
+          <button
+            v-for="project in store.projects"
+            :key="project.id"
+            class="nav-item"
+            :class="{ active: store.scope === 'project' && store.projectId === project.id }"
+            @click="selectScope('project', project.id)"
+            @dblclick="openProjectForm(project)"
+          >
+            <Icon name="folder" :size="18" :style="{ color: project.color }" />
+            <span class="nav-name">{{ project.name }}</span>
+          </button>
+          <button class="text-btn" @click="openProjectForm()">
+            <Icon name="create_new_folder" :size="18" />
+            {{ t('newProject') }}
+          </button>
+        </nav>
       </aside>
       <div class="column">
         <div class="stage">
-      <main class="list">
-        <div class="page-head">
-          <div>
-            <h1>{{ pageTitle() }}</h1>
-            <p class="muted">排序：{{ store.sortLabel }}</p>
-          </div>
-        <div class="list-head">
-          <input
-            v-if="store.scope !== 'history'"
-            v-model="store.query"
-            placeholder="搜索标题、标签、项目或命令"
-          />
-          <input
-            v-else
-            v-model="store.historyQuery"
-            placeholder="搜索历史"
-            @input="store.refreshHistory()"
-          />
-          <FluentSelect v-if="store.scope !== 'history'" v-model="store.sort" :options="sortOptions" />
-          <button class="text-btn" @click="newCommand">{{ t('newCommand') }}</button>
-          <button v-if="store.scope === 'history'" class="text-btn" @click="importHistory">
-            导入历史
-          </button>
-          <button
-            v-if="store.scope === 'history'"
-            class="danger"
-            type="button"
-            @click="clearHistoryOpen = true"
-          >
-            清空历史
-          </button>
-        </div>
-        </div>
-        <section v-if="store.scope === 'project' && store.activeProject" class="project-home">
-          <div class="project-fact">
-            <span>说明</span>
-            <p>{{ store.activeProject.description || '还没有填写说明' }}</p>
-          </div>
-          <div class="project-fact">
-            <span>目录</span>
-            <p class="mono">{{ store.activeProject.rootPath || '不绑定目录' }}</p>
-          </div>
-          <div class="actions">
-            <button class="ghost" type="button" @click="openProjectForm(store.activeProject)">
-              编辑项目
-            </button>
-            <button
-              v-if="store.activeProject.kind !== 'general'"
-              class="danger"
-              type="button"
-              @click="askDeleteProject"
-            >
-              删除项目
-            </button>
-          </div>
-        </section>
-        <div v-if="store.scope !== 'history'" class="rows">
-          <div v-if="store.commands.length === 0" class="empty">
-            {{ store.query ? t('emptySearch') : t('emptyCommands') }}
-          </div>
-          <VirtualList v-else :items="store.commands" :item-height="56">
-            <template #default="{ item }">
-              <div
-                class="cmd-row"
-                :class="{ active: item.id === store.selectedId }"
-                @click="store.openCommand(item.id)"
-                @contextmenu.prevent="openContextMenu($event, 'command', item.id)"
-              >
-                <div class="cmd-main">
-                  <div class="cmd-title">{{ item.favorite ? '★ ' : '' }}{{ item.title }}</div>
-                  <div class="cmd-meta">
-                    {{ item.projectName }} · {{ item.tags.join(' / ') || '无标签' }}
-                  </div>
+          <main class="list">
+            <section class="page">
+              <div class="page-head">
+                <div>
+                  <h1>{{ pageTitle() }}</h1>
+                  <p class="muted">{{ pageSubtitle() }}</p>
                 </div>
-                <button type="button" class="run-btn" @click.stop="store.quickRun(item)">运行</button>
+                <div class="list-head">
+                  <label v-if="store.scope !== 'history'" class="search-field">
+                    <span class="sr-only">搜索命令</span>
+                    <Icon name="search" :size="16" />
+                    <input v-model="store.query" placeholder="搜索标题、标签、项目或命令" />
+                  </label>
+                  <label v-else class="search-field narrow">
+                    <span class="sr-only">搜索历史</span>
+                    <Icon name="search" :size="16" />
+                    <input
+                      v-model="store.historyQuery"
+                      placeholder="搜索历史"
+                      @input="store.refreshHistory()"
+                    />
+                  </label>
+                  <FluentSelect
+                    v-if="store.scope !== 'history'"
+                    v-model="store.sort"
+                    :options="sortOptions"
+                  />
+                  <button class="ghost" @click="newCommand">
+                    <Icon name="add" :size="16" />
+                    {{ t('newCommand') }}
+                  </button>
+                  <button v-if="store.scope === 'history'" class="ghost" @click="importHistory">
+                    <Icon name="upload" :size="16" />
+                    导入历史
+                  </button>
+                  <button
+                    v-if="store.scope === 'history'"
+                    class="danger"
+                    type="button"
+                    @click="clearHistoryOpen = true"
+                  >
+                    <Icon name="delete_sweep" :size="16" />
+                    清空历史
+                  </button>
+                </div>
               </div>
-            </template>
-          </VirtualList>
-        </div>
-        <div v-else class="rows">
-          <div v-if="store.history.length === 0" class="empty">
-            没有历史记录。可以导入 PSReadLine 历史文件。
-          </div>
-          <VirtualList v-else :items="store.history" :item-height="72">
-            <template #default="{ item }">
-              <button
-                class="cmd-row history-row"
-                @click="useHistory(item)"
-                @contextmenu.prevent="openContextMenu($event, 'history', item.id)"
-              >
-                <div class="cmd-main">
-                  <div class="cmd-title">
-                    {{ item.source === 'psreadline' ? 'PSReadLine' : '工作台' }} ·
-                    {{ item.projectName || t('unknown') }}
+              <section v-if="store.scope === 'project' && store.activeProject" class="project-home">
+                <div class="project-card">
+                  <div class="project-facts">
+                    <div class="project-fact">
+                      <span>说明</span>
+                      <p>{{ store.activeProject.description || '还没有填写说明' }}</p>
+                    </div>
+                    <div class="project-fact">
+                      <span>目录</span>
+                      <p class="mono">{{ store.activeProject.rootPath || '不绑定目录' }}</p>
+                    </div>
                   </div>
-                  <div class="cmd-meta mono">{{ item.body.replaceAll('\n', ' ⏎ ') }}</div>
-                  <div class="cmd-meta">
-                    时间 {{ item.occurredAt || t('unknown') }} · 目录 {{ item.cwd || t('unknown') }}
+                  <div class="actions">
+                    <button
+                      class="ghost"
+                      type="button"
+                      @click="openProjectForm(store.activeProject)"
+                    >
+                      <Icon name="edit" :size="16" />
+                      编辑项目
+                    </button>
+                    <button
+                      v-if="store.activeProject.kind !== 'general'"
+                      class="danger"
+                      type="button"
+                      @click="askDeleteProject"
+                    >
+                      删除项目
+                    </button>
                   </div>
                 </div>
-              </button>
-            </template>
-          </VirtualList>
-        </div>
-      </main>
+              </section>
+              <div v-if="store.scope !== 'history'" class="rows">
+                <div v-if="store.commands.length === 0" class="empty">
+                  <EmptyState v-if="!store.query" title="暂无命令" />
+                  <p v-else>{{ t('emptySearch') }}</p>
+                </div>
+                <VirtualList v-else :items="store.commands" :item-height="72">
+                  <template #default="{ item }">
+                    <div
+                      class="cmd-card"
+                      :class="{ active: item.id === store.selectedId }"
+                      @click="store.openCommand(item.id)"
+                      @contextmenu.prevent="openContextMenu($event, 'command', item.id)"
+                    >
+                      <div class="cmd-main">
+                        <div class="cmd-title-row">
+                          <h2 class="cmd-title">
+                            <Icon v-if="item.favorite" name="star" :size="14" />
+                            <span>{{ item.title }}</span>
+                          </h2>
+                          <span v-if="item.preview" class="cmd-preview mono">{{
+                            item.preview
+                          }}</span>
+                        </div>
+                        <div class="cmd-meta">
+                          {{ item.projectName }} · {{ item.tags.join(' / ') || '无标签' }}
+                        </div>
+                      </div>
+                      <button type="button" class="run-btn" @click.stop="store.quickRun(item)">
+                        <Icon name="play_arrow" :size="16" />
+                        运行
+                      </button>
+                    </div>
+                  </template>
+                </VirtualList>
+              </div>
+              <div v-else class="rows">
+                <div v-if="store.history.length === 0" class="empty">
+                  <EmptyState
+                    v-if="!store.historyQuery"
+                    title="暂无命令"
+                    hint="可以导入 PSReadLine 历史文件。"
+                  />
+                  <p v-else>没有匹配的历史记录。</p>
+                </div>
+                <VirtualList v-else :items="store.history" :item-height="92">
+                  <template #default="{ item }">
+                    <button
+                      class="cmd-card history-card"
+                      @click="useHistory(item)"
+                      @contextmenu.prevent="openContextMenu($event, 'history', item.id)"
+                    >
+                      <div class="cmd-main">
+                        <div class="cmd-title">
+                          {{ item.source === 'psreadline' ? 'PSReadLine' : '工作台' }} ·
+                          {{ item.projectName || t('unknown') }}
+                        </div>
+                        <div class="cmd-meta mono">{{ item.body.replaceAll('\n', ' ⏎ ') }}</div>
+                        <div class="cmd-meta">
+                          时间 {{ item.occurredAt || t('unknown') }} · 目录
+                          {{ item.cwd || t('unknown') }}
+                        </div>
+                      </div>
+                    </button>
+                  </template>
+                </VirtualList>
+              </div>
+            </section>
+          </main>
         </div>
         <TerminalDock />
       </div>
     </div>
     <footer class="status">
-      <span>{{ t('local') }}</span>
-      <span>{{ store.shellLabel }}</span>
-      <span>{{
+      <span class="status-local"><i class="status-dot" />{{ t('local') }}</span>
+      <span class="mono status-session">{{
         store.activeSession
-          ? `${store.activeSession.title} · ${store.activeSession.state}`
-          : '没有终端'
+          ? `${store.shellLabel} · ${store.activeSession.title} · ${store.activeSession.state}`
+          : `${store.shellLabel} · 没有终端`
       }}</span>
       <span class="spacer" />
-      <span>{{ store.message }}</span>
-      <span>v{{ store.info?.version ?? '0.1.0' }}</span>
+      <span class="status-message">{{ store.message }}</span>
+      <span class="mono">v{{ store.info?.version ?? '0.1.0' }}</span>
     </footer>
 
     <div
@@ -780,7 +843,17 @@ async function restoreBackup(): Promise<void> {
 
     <div v-if="clearHistoryOpen" class="modal-back">
       <div class="modal">
-        <strong>清空历史记录</strong>
+        <div class="dialog-head">
+          <strong>清空历史记录</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="clearHistoryOpen = false"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
         <p>将删除全部导入历史和工作台执行记录。命令库里的命令不会被删除。</p>
         <div class="actions">
           <button class="danger" type="button" @click="clearAllHistory">清空</button>
@@ -792,67 +865,111 @@ async function restoreBackup(): Promise<void> {
     <div v-if="store.detailOpen" class="modal-back">
       <form class="modal command-dialog" @submit.prevent="saveDraft">
         <div class="detail-head">
-          <strong>{{ draft.id ? '编辑命令' : '新建命令' }}</strong>
-          <button class="ghost" type="button" @click="store.detailOpen = false">关闭</button>
+          <strong class="dialog-title">
+            <Icon name="add_box" :size="20" />
+            {{ draft.id ? '编辑命令' : '新建命令' }}
+          </strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="store.detailOpen = false"
+          >
+            <Icon name="close" :size="18" />
+          </button>
         </div>
         <div class="command-dialog-body">
-          <label class="field">标题<input v-model="draft.title" required /></label>
+          <label class="field"
+            >标题<input
+              v-model="draft.title"
+              required
+              placeholder="输入命令名称，例如：查看当前目录"
+          /></label>
           <div class="field">
             <span>项目</span>
             <RadioGroup
               v-model="draft.projectId"
               name="command-project"
-              :options="store.projects.map((project) => ({ value: project.id, label: project.name }))"
+              :options="
+                store.projects.map((project) => ({ value: project.id, label: project.name }))
+              "
             />
           </div>
-          <label class="field">分类<input v-model="draft.categoryName" /></label>
-          <label class="field">标签<input v-model="tagText" placeholder="用逗号分隔" /></label>
-          <label class="field">说明<input v-model="draft.description" /></label>
+          <div class="field-grid">
+            <label class="field"
+              >分类<input v-model="draft.categoryName" placeholder="例如：示例 / 目录"
+            /></label>
+            <label class="field">标签<input v-model="tagText" placeholder="用逗号分隔" /></label>
+          </div>
+          <label class="field"
+            >说明<input
+              v-model="draft.description"
+              placeholder="补充该命令的使用场景或参数注意事项"
+          /></label>
           <div class="field">
             <span>Shell</span>
-            <RadioGroup v-model="draft.shellType" name="command-shell" :options="commandShellOptions" />
+            <RadioGroup
+              v-model="draft.shellType"
+              name="command-shell"
+              :options="commandShellOptions"
+            />
           </div>
           <label class="field"
             >目录覆盖<input v-model="draft.cwdOverride" placeholder="留空则使用项目目录"
           /></label>
           <div class="field-row">
             <div class="field">
-              <span>风险</span>
+              <span>风险等级</span>
               <RadioGroup v-model="draft.riskLevel" name="command-risk" :options="riskOptions" />
             </div>
-            <label class="check favorite-check"><input v-model="draft.favorite" type="checkbox" /> 收藏</label>
+            <label class="check favorite-check">
+              <input v-model="draft.favorite" type="checkbox" />
+              <Icon name="star" :size="16" />
+              收藏
+            </label>
           </div>
           <label class="field code-field">
             <span>命令</span>
             <CommandEditor v-model="draft.body" />
           </label>
         </div>
-          <div class="actions">
-            <button class="primary" type="submit">{{ t('save') }}</button>
-            <button class="ghost" type="button" @click="store.prepare('fill')">
-              {{ t('fill') }}
-            </button>
-            <button class="ghost" type="button" @click="store.prepare('run-session')">
-              {{ t('run') }}
-            </button>
-            <button class="ghost" type="button" @click="store.prepare('new-session')">
-              {{ t('runNew') }}
-            </button>
-            <button class="ghost" type="button" @click="store.prepare('run-subprocess')">
-              独立进程
-            </button>
-            <button class="ghost" type="button" @click="copyBody">{{ t('copy') }}</button>
-          </div>
-        </form>
+        <div class="actions">
+          <button class="primary" type="submit">
+            <Icon name="save" :size="16" />
+            {{ t('save') }}
+          </button>
+          <button class="ghost" type="button" @click="store.prepare('fill')">
+            {{ t('fill') }}
+          </button>
+          <button class="ghost" type="button" @click="store.prepare('run-session')">
+            <Icon name="play_arrow" :size="16" />
+            {{ t('run') }}
+          </button>
+          <button class="ghost" type="button" @click="store.prepare('new-session')">
+            {{ t('runNew') }}
+          </button>
+          <button class="ghost" type="button" @click="store.prepare('run-subprocess')">
+            独立进程
+          </button>
+          <button class="ghost" type="button" @click="copyBody">
+            <Icon name="content_copy" :size="16" />
+            {{ t('copy') }}
+          </button>
+        </div>
+      </form>
     </div>
 
     <div v-if="store.paletteOpen" class="palette">
-      <div class="palette-card">
-        <input
-          ref="searchInput"
-          v-model="paletteQuery"
-          placeholder="输入中文名称、项目、docker、路径…"
-        />
+      <div class="palette-card" role="dialog" aria-label="全局命令快速搜索">
+        <label class="palette-search">
+          <Icon name="search" :size="18" />
+          <input
+            ref="searchInput"
+            v-model="paletteQuery"
+            placeholder="输入中文名称、项目、docker、路径…"
+          />
+          <span class="kbd">Esc</span>
+        </label>
         <div class="palette-results">
           <button
             v-for="(item, index) in paletteItems.slice(0, 30)"
@@ -861,22 +978,58 @@ async function restoreBackup(): Promise<void> {
             :class="{ active: index === paletteIndex }"
             @click="pickPalette(item.id)"
           >
-            <div>{{ item.title }}</div>
-            <div class="muted">{{ item.projectName }} · Enter 只填入，Ctrl+Enter 请求执行</div>
+            <Icon name="terminal" :size="18" />
+            <span class="palette-copy">
+              <span class="cmd-title">{{ item.title }}</span>
+              <span class="muted">{{ item.projectName }} · Enter 只填入，Ctrl+Enter 请求执行</span>
+              <span v-if="item.preview" class="cmd-preview mono">{{ item.preview }}</span>
+            </span>
           </button>
+        </div>
+        <div class="palette-foot">
+          <span>↑↓ 选择</span>
+          <span>Enter 只填入，Ctrl+Enter 请求执行</span>
+          <span class="spacer" />
+          <span>{{ paletteItems.length }} 条匹配</span>
         </div>
       </div>
     </div>
 
     <div v-if="projectOpen" class="modal-back">
-      <form class="modal" @submit.prevent="saveProject">
-        <strong>{{ projectForm.id ? '编辑项目' : '新建项目' }}</strong>
-        <label class="field">名称<input v-model="projectForm.name" required /></label>
-        <label class="field">说明<input v-model="projectForm.description" /></label>
+      <form class="modal project-dialog" @submit.prevent="saveProject">
+        <div class="dialog-head">
+          <strong>{{ projectForm.id ? '编辑项目' : '新建项目' }}</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="projectOpen = false"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
+        <p class="muted">配置项目空间的工作目录、默认 Shell 环境与识别色。</p>
+        <label class="field"
+          >名称<input v-model="projectForm.name" required placeholder="例如：CBG运营系统"
+        /></label>
+        <label class="field"
+          >说明<input
+            v-model="projectForm.description"
+            placeholder="描述该项目的构建、部署或常用运维命令"
+        /></label>
         <label class="field"
           >工作目录
-          <input v-model="projectForm.rootPath" aria-label="工作目录" />
-          <button class="text-btn" type="button" @click="pickProjectDir">选择文件夹</button>
+          <span class="dir-row">
+            <input
+              v-model="projectForm.rootPath"
+              aria-label="工作目录"
+              placeholder="例如 D:\work\project"
+            />
+            <button class="ghost" type="button" @click="pickProjectDir">
+              <Icon name="folder_open" :size="16" />
+              选择文件夹
+            </button>
+          </span>
         </label>
         <label class="field"
           >默认 Shell
@@ -909,7 +1062,12 @@ async function restoreBackup(): Promise<void> {
 
     <div v-if="store.plan" class="modal-back">
       <div class="modal">
-        <strong>确认操作</strong>
+        <div class="dialog-head">
+          <strong>确认操作</strong>
+          <button class="icon-btn dialog-close" type="button" aria-label="关闭" @click="cancelPlan">
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
         <p>{{ store.plan.note }}</p>
         <p>Shell：{{ store.plan.shellLabel }}</p>
         <p>目录：{{ store.plan.cwd || '未指定' }}</p>
@@ -946,18 +1104,37 @@ async function restoreBackup(): Promise<void> {
 
     <div v-if="store.runResult?.output" class="modal-back">
       <div class="modal">
-        <strong
-          >独立进程输出 · {{ store.runResult.status }} · 退出码
-          {{ store.runResult.exitCode ?? '未知' }}</strong
-        >
+        <div class="dialog-head">
+          <strong
+            >独立进程输出 · {{ store.runResult.status }} · 退出码
+            {{ store.runResult.exitCode ?? '未知' }}</strong
+          >
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="store.runResult = null"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
         <pre class="mono">{{ store.runResult.output }}</pre>
-        <button class="ghost" type="button" @click="store.runResult = null">关闭</button>
       </div>
     </div>
 
     <div v-if="historyPreview" class="modal-back">
       <div class="modal">
-        <strong>导入 PowerShell 历史</strong>
+        <div class="dialog-head">
+          <strong>导入 PowerShell 历史</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="historyPreview = null"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
         <p>
           共 {{ historyPreview.count }} 条，其中
           {{ historyPreview.sensitiveCount }}
@@ -984,9 +1161,21 @@ async function restoreBackup(): Promise<void> {
 
     <div v-if="pendingDelete" class="modal-back">
       <div class="modal">
-        <strong>删除项目</strong>
+        <div class="dialog-head">
+          <strong>删除项目</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="pendingDelete = null"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
         <p>
-          删除「{{ pendingDelete.name }}」后，这个项目里的命令会一起移除。历史记录会保留，但不再归到该项目。
+          删除「{{
+            pendingDelete.name
+          }}」后，这个项目里的命令会一起移除。历史记录会保留，但不再归到该项目。
         </p>
         <div class="actions">
           <button class="danger" type="button" @click="confirmDelete">删除</button>
@@ -997,7 +1186,17 @@ async function restoreBackup(): Promise<void> {
 
     <div v-if="store.quitSessions.length" class="modal-back">
       <div class="modal">
-        <strong>仍有终端在运行</strong>
+        <div class="dialog-head">
+          <strong>仍有终端在运行</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="quitApp(false)"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
         <p>退出会关闭这些会话。已经脱离终端的子进程可能还会留在系统里。</p>
         <ul>
           <li v-for="session in store.quitSessions" :key="session.id">
@@ -1012,23 +1211,37 @@ async function restoreBackup(): Promise<void> {
     </div>
 
     <div v-if="settingsOpen" class="modal-back">
-      <form class="modal" @submit.prevent="saveSettings">
-        <strong>设置</strong>
-        <label class="field"
-          >主题
-          <FluentSelect v-model="store.settings.theme" :options="themeOptions" />
-        </label>
-        <label class="field"
-          >终端配色
-          <FluentSelect v-model="store.settings.terminalTheme" :options="terminalThemeOptions" />
-        </label>
+      <form class="modal settings-dialog" @submit.prevent="saveSettings">
+        <div class="dialog-head">
+          <strong class="dialog-title"><Icon name="settings" :size="20" />设置</strong>
+          <button
+            class="icon-btn dialog-close"
+            type="button"
+            aria-label="关闭"
+            @click="settingsOpen = false"
+          >
+            <Icon name="close" :size="18" />
+          </button>
+        </div>
+        <div class="field-grid">
+          <label class="field"
+            >主题
+            <FluentSelect v-model="store.settings.theme" :options="themeOptions" />
+          </label>
+          <label class="field"
+            >终端配色
+            <FluentSelect v-model="store.settings.terminalTheme" :options="terminalThemeOptions" />
+          </label>
+        </div>
         <label class="field"
           >默认 PowerShell
           <FluentSelect v-model="shellChoice" :options="shellChoiceOptions" />
         </label>
         <div class="shell-list">
           <span>本机已安装</span>
-          <p v-if="store.shells.installs.length === 0" class="shell-path">没有检测到 PowerShell。</p>
+          <p v-if="store.shells.installs.length === 0" class="shell-path">
+            没有检测到 PowerShell。
+          </p>
           <div v-for="item in store.shells.installs" :key="item.path">
             <strong>{{ item.label }}</strong>
             <p class="shell-path">{{ item.path }}</p>
@@ -1045,15 +1258,19 @@ async function restoreBackup(): Promise<void> {
           ><input v-model="store.settings.skipRunHint" type="checkbox" />
           运行普通命令前不再确认</label
         >
-        <p class="muted">关闭窗口会留在系统托盘，从托盘菜单可以选择退出。</p>
-        <p class="muted">数据库：{{ store.info?.dbPath }}</p>
+        <div class="settings-note">
+          <p class="muted">关闭窗口会留在系统托盘，从托盘菜单可以选择退出。</p>
+          <p class="muted mono">数据库：{{ store.info?.dbPath }}</p>
+        </div>
         <div class="actions">
-          <button class="primary" type="submit">保存设置</button>
-          <button class="ghost" type="button" @click="settingsOpen = false">关闭</button>
           <button class="ghost" type="button" @click="exportBackup">备份数据库</button>
           <button class="ghost" type="button" @click="restoreBackup">恢复数据库</button>
           <button class="ghost" type="button" @click="exportTransfer">导出 JSON</button>
           <button class="ghost" type="button" @click="importTransfer">导入 JSON</button>
+        </div>
+        <div class="actions">
+          <span class="spacer" />
+          <button class="primary" type="submit">保存设置</button>
         </div>
       </form>
     </div>

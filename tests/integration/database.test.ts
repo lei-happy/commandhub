@@ -83,6 +83,7 @@ describe('sqlite commands', () => {
     })
     expect(docker.items).toHaveLength(1)
     expect(docker.items[0]?.cwdOverride).toBe('D:\\路径 空格')
+    expect(docker.items[0]?.preview).toBe('docker logs app')
     const reopened = openDatabase(path.join(path.dirname(db.name), 'commandhub.db'))
     expect(
       searchCommands(reopened, {
