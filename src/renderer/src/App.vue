@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import VirtualList from './components/VirtualList.vue'
 import CommandEditor from './components/CommandEditor.vue'
 import FluentSelect from './components/FluentSelect.vue'
+import RadioGroup from './components/RadioGroup.vue'
 import TerminalDock from './components/TerminalDock.vue'
 import appIcon from './assets/app-icon.png'
 import { useWorkspace } from './stores/workspace'
@@ -604,7 +605,7 @@ async function restoreBackup(): Promise<void> {
           </div>
           <VirtualList v-else :items="store.commands" :item-height="56">
             <template #default="{ item }">
-              <button
+              <div
                 class="cmd-row"
                 :class="{ active: item.id === store.selectedId }"
                 @click="store.openCommand(item.id)"
@@ -615,7 +616,8 @@ async function restoreBackup(): Promise<void> {
                     {{ item.projectName }} · {{ item.tags.join(' / ') || '无标签' }}
                   </div>
                 </div>
-              </button>
+                <button type="button" class="run-btn" @click.stop="store.quickRun(item)">运行</button>
+              </div>
             </template>
           </VirtualList>
         </div>
@@ -662,33 +664,40 @@ async function restoreBackup(): Promise<void> {
       <form class="modal command-dialog" @submit.prevent="saveDraft">
         <div class="detail-head">
           <strong>{{ draft.id ? '编辑命令' : '新建命令' }}</strong>
-          <span class="spacer" />
           <button class="ghost" type="button" @click="store.detailOpen = false">关闭</button>
         </div>
+        <div class="command-dialog-body">
           <label class="field">标题<input v-model="draft.title" required /></label>
-          <label class="field"
-            >项目
-            <FluentSelect
+          <div class="field">
+            <span>项目</span>
+            <RadioGroup
               v-model="draft.projectId"
+              name="command-project"
               :options="store.projects.map((project) => ({ value: project.id, label: project.name }))"
             />
-          </label>
+          </div>
           <label class="field">分类<input v-model="draft.categoryName" /></label>
           <label class="field">标签<input v-model="tagText" placeholder="用逗号分隔" /></label>
           <label class="field">说明<input v-model="draft.description" /></label>
-          <label class="field"
-            >Shell
-            <FluentSelect v-model="draft.shellType" :options="commandShellOptions" />
-          </label>
+          <div class="field">
+            <span>Shell</span>
+            <RadioGroup v-model="draft.shellType" name="command-shell" :options="commandShellOptions" />
+          </div>
           <label class="field"
             >目录覆盖<input v-model="draft.cwdOverride" placeholder="留空则使用项目目录"
           /></label>
-          <label class="field"
-            >风险
-            <FluentSelect v-model="draft.riskLevel" :options="riskOptions" />
+          <div class="field-row">
+            <div class="field">
+              <span>风险</span>
+              <RadioGroup v-model="draft.riskLevel" name="command-risk" :options="riskOptions" />
+            </div>
+            <label class="check favorite-check"><input v-model="draft.favorite" type="checkbox" /> 收藏</label>
+          </div>
+          <label class="field code-field">
+            <span>命令</span>
+            <CommandEditor v-model="draft.body" />
           </label>
-          <label><input v-model="draft.favorite" type="checkbox" /> 收藏</label>
-          <CommandEditor v-model="draft.body" />
+        </div>
           <div class="actions">
             <button class="primary" type="submit">{{ t('save') }}</button>
             <button class="ghost" type="button" @click="store.prepare('fill')">

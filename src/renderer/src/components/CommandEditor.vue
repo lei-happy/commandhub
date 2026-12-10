@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Compartment, EditorState } from '@codemirror/state'
-import { EditorView, keymap } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { StreamLanguage, syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
 import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
@@ -23,14 +23,29 @@ function isDark(): boolean {
 function themeExtension(): ReturnType<typeof EditorView.theme> {
   const dark = isDark()
   return EditorView.theme({
-    '&': { backgroundColor: dark ? '#2c2c2c' : '#ffffff', color: dark ? '#ffffff' : '#1a1a1a' },
-    '.cm-content': { fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: '13px' },
+    '&': {
+      height: '100%',
+      backgroundColor: dark ? '#1e1e1e' : '#f6f8fa',
+      color: dark ? '#d4d4d4' : '#1a1a1a'
+    },
+    '.cm-scroller': {
+      height: '100%',
+      overflow: 'auto',
+      fontFamily: '"Cascadia Mono", Consolas, monospace'
+    },
+    '.cm-content': { fontFamily: '"Cascadia Mono", Consolas, monospace', fontSize: '13px', padding: '8px 0' },
     '.cm-gutters': {
-      backgroundColor: dark ? '#323232' : '#f6f6f6',
-      color: '#667085',
-      border: 'none'
-    }
+      backgroundColor: dark ? '#252526' : '#eef1f4',
+      color: dark ? '#858585' : '#6e7781',
+      borderRight: dark ? '1px solid #333' : '1px solid #d8dee4'
+    },
+    '.cm-activeLine': { backgroundColor: dark ? '#2a2d2e' : '#e8f1fb' },
+    '.cm-placeholder': { color: dark ? '#6e6e6e' : '#8c959f' }
   })
+}
+
+function focusEditor(): void {
+  view?.focus()
 }
 
 onMounted(() => {
@@ -44,6 +59,8 @@ onMounted(() => {
       extensions: [
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
+        lineNumbers(),
+        placeholder('在这里输入 PowerShell，例如 Get-Date'),
         StreamLanguage.define(powerShell),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         EditorView.lineWrapping,
@@ -76,5 +93,5 @@ onBeforeUnmount(() => view?.destroy())
 </script>
 
 <template>
-  <div ref="host" class="editor" />
+  <div ref="host" class="editor" @mousedown="focusEditor" />
 </template>

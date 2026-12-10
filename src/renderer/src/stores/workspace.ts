@@ -153,6 +153,10 @@ export const useWorkspace = defineStore('workspace', () => {
       sessions.value[index] = session
     } else {
       sessions.value.push(session)
+      if (!activeSessionId.value) {
+        activeSessionId.value = session.id
+        terminalCollapsed.value = false
+      }
     }
   }
 
@@ -171,6 +175,38 @@ export const useWorkspace = defineStore('workspace', () => {
     upsertSession(result.data)
     activeSessionId.value = result.data.id
     terminalCollapsed.value = false
+  }
+
+  async function quickRun(command: CommandSummary): Promise<void> {
+    const mode = activeSessionId.value ? 'run-session' : 'new-session'
+    if (mode === 'new-session') {
+      terminalCollapsed.value = false
+      message.value = '正在新建终端并运行'
+    }
+    const result = await window.commandhub.execution.prepare({
+      mode,
+      commandId: command.id,
+      body: null,
+      projectId: command.projectId,
+      sessionId: activeSessionId.value,
+      cwdOverride: command.cwdOverride,
+      shell: command.shellType
+    })
+    if (!result.ok) {
+      message.value = result.error.message
+      return
+    }
+    plan.value = result.data
+    const direct =
+      result.data.riskLevel === 'normal' &&
+      !result.data.cwdMismatch &&
+      result.data.commandType === 'single' &&
+      (mode === 'new-session' || result.data.sessionState === 'idle')
+    planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
+    if (!direct) {
+      return
+    }
+    await confirmPlan()
   }
 
   async function prepare(mode: ExecutionPlan['mode'], manualBody?: string): Promise<void> {
@@ -256,6 +292,7 @@ export const useWorkspace = defineStore('workspace', () => {
     saveCommand,
     upsertSession,
     createTerminal,
+    quickRun,
     prepare,
     confirmPlan,
     applyTheme
