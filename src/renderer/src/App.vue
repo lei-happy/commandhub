@@ -36,7 +36,10 @@ const projectForm = reactive({
 })
 const projectOpen = ref(false)
 const settingsOpen = ref(false)
+const skipRunHintChecked = ref(false)
 const pendingDelete = ref<{ kind: 'command' | 'project'; id: string; name: string } | null>(null)
+const historyMenu = ref<{ x: number; y: number; id: string } | null>(null)
+const clearHistoryOpen = ref(false)
 const projectColors = ['#0067c0', '#0f7b0f', '#c42b1c', '#9a4bd8', '#ca5010', '#038387', '#4c4a48']
 const sortOptions = [
   { value: 'relevance', label: '相关度' },
@@ -200,22 +203,53 @@ watch(
   }
 )
 
+function openHistoryMenu(event: MouseEvent, id: string): void {
+  historyMenu.value = { x: event.clientX, y: event.clientY, id }
+}
+
+function closeHistoryMenu(): void {
+  historyMenu.value = null
+}
+
+async function deleteHistoryItem(): Promise<void> {
+  const id = historyMenu.value?.id
+  historyMenu.value = null
+  if (!id) {
+    return
+  }
+  const result = await window.commandhub.history.delete([id])
+  store.message = result.ok ? '已删除这条历史' : result.error.message
+  if (result.ok) {
+    await store.refreshHistory()
+  }
+}
+
+async function clearAllHistory(): Promise<void> {
+  clearHistoryOpen.value = false
+  const result = await window.commandhub.history.clear('all')
+  store.message = result.ok ? `已清除 ${result.data} 条历史` : result.error.message
+  if (result.ok) {
+    await store.refreshHistory()
+  }
+}
+
 onMounted(async () => {
   await store.boot()
   store.applyTheme()
   settingsReady = true
   window.addEventListener('keydown', onKey)
+  window.addEventListener('pointerdown', closeHistoryMenu)
   window.commandhub.app.onConfirmQuit((sessions) => {
     store.quitSessions = sessions
   })
   const media = window.matchMedia('(prefers-color-scheme: dark)')
   media.addEventListener('change', () => store.applyTheme())
-  window.addEventListener('resize', () => {
-    store.detailOpen = window.innerWidth >= 1180
   })
-})
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('pointerdown', closeHistoryMenu)
+})
 
 function pageTitle(): string {
   switch (store.scope) {
@@ -407,6 +441,28 @@ async function confirmHistoryImport(mode: 'all' | 'skip-sensitive' | 'redact'): 
   await store.refreshHistory()
 }
 
+async function continuePlan(): Promise<void> {
+  if (
+    skipRunHintChecked.value &&
+    store.plan &&
+    store.plan.riskLevel === 'normal' &&
+    !store.plan.cwdMismatch
+  ) {
+    store.settings.skipRunHint = true
+    const saved = await window.commandhub.settings.update({ ...store.settings })
+    if (!saved.ok) {
+      store.message = saved.error.message
+    }
+  }
+  skipRunHintChecked.value = false
+  await store.confirmPlan()
+}
+
+async function cancelPlan(): Promise<void> {
+  skipRunHintChecked.value = false
+  store.plan = null
+}
+
 async function saveSettings(): Promise<void> {
   const result = await window.commandhub.settings.update({ ...store.settings })
   if (!result.ok) {
@@ -574,6 +630,14 @@ async function restoreBackup(): Promise<void> {
           <button v-if="store.scope === 'history'" class="text-btn" @click="importHistory">
             导入历史
           </button>
+          <button
+            v-if="store.scope === 'history'"
+            class="danger"
+            type="button"
+            @click="clearHistoryOpen = true"
+          >
+            清空历史
+          </button>
         </div>
         </div>
         <section v-if="store.scope === 'project' && store.activeProject" class="project-home">
@@ -627,7 +691,11 @@ async function restoreBackup(): Promise<void> {
           </div>
           <VirtualList v-else :items="store.history" :item-height="72">
             <template #default="{ item }">
-              <button class="cmd-row history-row" @click="useHistory(item)">
+              <button
+                class="cmd-row history-row"
+                @click="useHistory(item)"
+                @contextmenu.prevent="openHistoryMenu($event, item.id)"
+              >
                 <div class="cmd-main">
                   <div class="cmd-title">
                     {{ item.source === 'psreadline' ? 'PSReadLine' : '工作台' }} ·
@@ -659,6 +727,26 @@ async function restoreBackup(): Promise<void> {
       <span>{{ store.message }}</span>
       <span>v{{ store.info?.version ?? '0.1.0' }}</span>
     </footer>
+
+    <div
+      v-if="historyMenu"
+      class="context-menu"
+      :style="{ left: `${historyMenu.x}px`, top: `${historyMenu.y}px` }"
+      @pointerdown.stop
+    >
+      <button type="button" class="danger" @click="deleteHistoryItem">删除这条记录</button>
+    </div>
+
+    <div v-if="clearHistoryOpen" class="modal-back">
+      <div class="modal">
+        <strong>清空历史记录</strong>
+        <p>将删除全部导入历史和工作台执行记录。命令库里的命令不会被删除。</p>
+        <div class="actions">
+          <button class="danger" type="button" @click="clearAllHistory">清空</button>
+          <button class="ghost" type="button" @click="clearHistoryOpen = false">取消</button>
+        </div>
+      </div>
+    </div>
 
     <div v-if="store.detailOpen" class="modal-back">
       <form class="modal command-dialog" @submit.prevent="saveDraft">
@@ -797,6 +885,9 @@ async function restoreBackup(): Promise<void> {
           <li v-for="reason in store.plan.riskReasons" :key="reason">{{ reason }}</li>
         </ul>
         <pre class="mono">{{ store.plan.body }}</pre>
+        <label v-if="store.plan.riskLevel === 'normal' && !store.plan.cwdMismatch" class="check">
+          <input v-model="skipRunHintChecked" type="checkbox" /> 下次不再提示
+        </label>
         <label v-if="store.plan.riskLevel !== 'normal'"
           ><input v-model="store.planAcks.danger" type="checkbox" /> 我已核对这条命令</label
         >
@@ -808,8 +899,8 @@ async function restoreBackup(): Promise<void> {
           我确认这是空闲的本地提示符，只填入不回车
         </label>
         <div class="actions">
-          <button class="primary" type="button" @click="store.confirmPlan()">继续</button>
-          <button class="ghost" type="button" @click="store.plan = null">取消</button>
+          <button class="primary" type="button" @click="continuePlan">继续</button>
+          <button class="ghost" type="button" @click="cancelPlan">取消</button>
         </div>
       </div>
     </div>

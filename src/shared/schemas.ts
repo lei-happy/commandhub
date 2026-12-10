@@ -118,6 +118,7 @@ export const settingsSchema = z.object({
   noProfile: z.boolean(),
   preferredShell: z.enum(['auto', 'pwsh', 'powershell']),
   openAtLogin: z.boolean().default(false),
+  skipRunHint: z.boolean().default(false),
   locale: z.literal('zh-CN')
 })
 

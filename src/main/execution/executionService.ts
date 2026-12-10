@@ -392,6 +392,9 @@ function planNote(mode: ExecutionMode, commandType: 'single' | 'script'): string
   if (mode === 'fill') {
     return '只把命令填进终端，不按回车。'
   }
+  if (mode === 'new-session') {
+    return '当前没有终端，将新建一个终端并执行。退出码只在会话标记返回后确认，不会把终端进程的退出码当成这条命令的结果。'
+  }
   if (mode === 'run-subprocess') {
     return '在独立进程执行，能得到退出码，但环境变量和工作目录的变化不会回到当前终端。'
   }

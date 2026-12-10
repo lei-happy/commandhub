@@ -23,6 +23,7 @@ const defaultSettings: Settings = {
   noProfile: false,
   preferredShell: 'auto',
   openAtLogin: false,
+  skipRunHint: false,
   locale: 'zh-CN'
 }
 
@@ -45,7 +46,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const historyQuery = ref('')
   const paletteOpen = ref(false)
   const navCollapsed = ref(false)
-  const detailOpen = ref(true)
+  const detailOpen = ref(false)
   const terminalCollapsed = ref(false)
   const terminalHeight = ref(280)
   const message = ref('就绪')
@@ -197,16 +198,16 @@ export const useWorkspace = defineStore('workspace', () => {
       return
     }
     plan.value = result.data
-    const direct =
+    planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
+    const routine =
+      settings.value.skipRunHint &&
       result.data.riskLevel === 'normal' &&
       !result.data.cwdMismatch &&
       result.data.commandType === 'single' &&
       (mode === 'new-session' || result.data.sessionState === 'idle')
-    planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
-    if (!direct) {
-      return
+    if (routine) {
+      await confirmPlan()
     }
-    await confirmPlan()
   }
 
   async function prepare(mode: ExecutionPlan['mode'], manualBody?: string): Promise<void> {

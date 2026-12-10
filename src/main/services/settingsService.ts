@@ -7,6 +7,7 @@ const DEFAULTS: Settings = {
   noProfile: false,
   preferredShell: 'auto',
   openAtLogin: false,
+  skipRunHint: false,
   locale: 'zh-CN'
 }
 
@@ -24,7 +25,7 @@ export function getSettings(db: AppDatabase): Settings {
       row.key === 'locale'
     ) {
       stored[row.key] = JSON.parse(row.value) as never
-    } else if (row.key === 'noProfile' || row.key === 'openAtLogin') {
+    } else if (row.key === 'noProfile' || row.key === 'openAtLogin' || row.key === 'skipRunHint') {
       stored[row.key] = JSON.parse(row.value) as boolean
     }
   }

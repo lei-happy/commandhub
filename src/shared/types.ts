@@ -167,6 +167,7 @@ export interface Settings {
   noProfile: boolean
   preferredShell: PreferredShell
   openAtLogin: boolean
+  skipRunHint: boolean
   locale: 'zh-CN'
 }
 
