@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import VirtualList from './components/VirtualList.vue'
 import CommandEditor from './components/CommandEditor.vue'
@@ -64,6 +64,7 @@ const terminalThemeOptions = [
   { value: 'light', label: '浅色' }
 ]
 const paletteQuery = ref('')
+const searchInput = ref<HTMLInputElement | null>(null)
 const paletteIndex = ref(0)
 const paletteItems = ref<CommandSummary[]>([])
 const historyPreview = ref<HistoryPreview | null>(null)
@@ -89,6 +90,18 @@ watch(
     draft.favorite = detail.favorite
     draft.tags = [...detail.tags]
     tagText.value = detail.tags.join(', ')
+  }
+)
+
+watch(
+  () => store.paletteOpen,
+  (open) => {
+    if (!open) {
+      return
+    }
+    void nextTick(() => {
+      searchInput.value?.focus()
+    })
   }
 )
 
@@ -125,6 +138,9 @@ function onKey(event: KeyboardEvent): void {
     event.preventDefault()
     store.paletteOpen = true
     paletteIndex.value = 0
+    void nextTick(() => {
+      searchInput.value?.focus()
+    })
   }
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 't') {
     event.preventDefault()
@@ -625,16 +641,30 @@ async function restoreBackup(): Promise<void> {
           </VirtualList>
         </div>
       </main>
-      <aside
-        class="detail"
-        :class="{ collapsed: !store.detailOpen, 'force-open': store.detailOpen }"
-      >
-        <div class="detail-head">
-          <strong>命令</strong>
-          <span class="spacer" />
-          <button class="text-btn" @click="store.detailOpen = false">收起</button>
         </div>
-        <form @submit.prevent="saveDraft">
+        <TerminalDock />
+      </div>
+    </div>
+    <footer class="status">
+      <span>{{ t('local') }}</span>
+      <span>{{ store.shellLabel }}</span>
+      <span>{{
+        store.activeSession
+          ? `${store.activeSession.title} · ${store.activeSession.state}`
+          : '没有终端'
+      }}</span>
+      <span class="spacer" />
+      <span>{{ store.message }}</span>
+      <span>v{{ store.info?.version ?? '0.1.0' }}</span>
+    </footer>
+
+    <div v-if="store.detailOpen" class="modal-back">
+      <form class="modal command-dialog" @submit.prevent="saveDraft">
+        <div class="detail-head">
+          <strong>{{ draft.id ? '编辑命令' : '新建命令' }}</strong>
+          <span class="spacer" />
+          <button class="ghost" type="button" @click="store.detailOpen = false">关闭</button>
+        </div>
           <label class="field">标题<input v-model="draft.title" required /></label>
           <label class="field"
             >项目
@@ -679,27 +709,15 @@ async function restoreBackup(): Promise<void> {
             </button>
           </div>
         </form>
-      </aside>
-        </div>
-        <TerminalDock />
-      </div>
     </div>
-    <footer class="status">
-      <span>{{ t('local') }}</span>
-      <span>{{ store.shellLabel }}</span>
-      <span>{{
-        store.activeSession
-          ? `${store.activeSession.title} · ${store.activeSession.state}`
-          : '没有终端'
-      }}</span>
-      <span class="spacer" />
-      <span>{{ store.message }}</span>
-      <span>v{{ store.info?.version ?? '0.1.0' }}</span>
-    </footer>
 
     <div v-if="store.paletteOpen" class="palette">
       <div class="palette-card">
-        <input v-model="paletteQuery" placeholder="输入中文名称、项目、docker、路径…" autofocus />
+        <input
+          ref="searchInput"
+          v-model="paletteQuery"
+          placeholder="输入中文名称、项目、docker、路径…"
+        />
         <div class="palette-results">
           <button
             v-for="(item, index) in paletteItems.slice(0, 30)"

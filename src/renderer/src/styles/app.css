@@ -272,6 +272,19 @@ h1 { margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line
 }
 .palette-card { display: flex; flex-direction: column; overflow: hidden; }
 .modal { width: min(440px, calc(100vw - 48px)); padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 12px; }
+.command-dialog {
+  width: min(860px, calc(100vw - 48px));
+  padding-bottom: 16px;
+}
+.command-dialog .editor { min-height: 220px; }
+.command-dialog .actions {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -24px -16px;
+  padding: 12px 24px 16px;
+  background: var(--ch-card);
+  border-top: 1px solid var(--ch-stroke);
+}
 .modal strong { font-size: 20px; font-weight: 600; }
 .palette input {
   width: 100%;
