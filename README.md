@@ -21,7 +21,7 @@ CommandHub 是一款 Windows 桌面应用。它把项目命令库、历史检索
 
 需要 Windows 11 x64。
 
-1. 从 [Releases](../../releases) 下载 `CommandHub-Setup-<version>-x64.exe`。
+1. 从 [Releases](https://github.com/lei-happy/commandhub/releases) 下载 `CommandHub-Setup-<version>-x64.exe`。
 2. 运行安装程序。它安装到当前用户，不需要管理员权限。
 3. 打开 CommandHub。
 
