@@ -83,7 +83,7 @@ export const useWorkspace = defineStore('workspace', () => {
   async function boot(): Promise<void> {
     const [projectResult, settingResult, infoResult, shellResult, sessionResult] =
       await Promise.all([
-        window.commandhub.projects.list(false),
+        window.commandhub.projects.list(true),
         window.commandhub.settings.get(),
         window.commandhub.app.info(),
         window.commandhub.shell.detect(),
@@ -118,7 +118,9 @@ export const useWorkspace = defineStore('workspace', () => {
       scope: scope.value,
       projectId: scope.value === 'project' ? projectId.value : null,
       sort: sort.value,
-      includeArchived: false
+      includeArchived:
+        scope.value === 'project' &&
+        projects.value.some((project) => project.id === projectId.value && project.archivedAt !== null)
     }
     const result = await window.commandhub.commands.search(search)
     if (!result.ok) {

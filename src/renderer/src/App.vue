@@ -87,6 +87,13 @@ const terminalThemeOptions = computed(() => [
   { value: 'dark', label: t('themeDark') },
   { value: 'light', label: t('themeLight') }
 ])
+const openProjects = computed(() => store.projects.filter((project) => !project.archivedAt))
+const archivedProjects = computed(() =>
+  store.projects.filter((project) => project.archivedAt && project.kind !== 'general')
+)
+const editingArchived = computed(
+  () => store.projects.find((project) => project.id === projectForm.id)?.archivedAt ?? null
+)
 const localeOptions = computed(() => [
   { value: 'system', label: t('localeSystem') },
   { value: 'zh-CN', label: '中文' },
@@ -376,6 +383,20 @@ function historyProject(item: { projectId: string | null; projectName: string | 
   return item.projectName
 }
 
+function projectShellTag(shell: 'pwsh' | 'powershell'): string {
+  const installs = store.shells.installs.filter((item) => item.kind === shell)
+  const preferred = store.settings.shellPath
+    ? installs.find(
+        (item) => item.path.toLocaleLowerCase() === store.settings.shellPath?.toLocaleLowerCase()
+      )
+    : null
+  const label = (preferred ?? installs[0])?.label
+  if (label) {
+    return displayShellLabel(label)
+  }
+  return shell === 'pwsh' ? t('shellPwsh') : t('shellWindows')
+}
+
 function projectLabel(
   project:
     { kind?: string; projectKind?: string; name?: string; projectName?: string } | null | undefined
@@ -538,7 +559,7 @@ async function confirmDelete(): Promise<void> {
     store.detail = null
     store.selectedId = null
   }
-  const listed = await window.commandhub.projects.list(false)
+  const listed = await window.commandhub.projects.list(true)
   if (listed.ok) {
     store.projects = listed.data
   }
@@ -586,7 +607,7 @@ async function saveProject(): Promise<void> {
     return
   }
   projectOpen.value = false
-  const listed = await window.commandhub.projects.list(false)
+  const listed = await window.commandhub.projects.list(true)
   if (listed.ok) {
     store.projects = listed.data
   }
@@ -676,17 +697,19 @@ async function exportBackup(): Promise<void> {
   }
 }
 
-async function archiveCurrentProject(): Promise<void> {
-  if (!projectForm.id) {
-    return
-  }
-  const result = await window.commandhub.projects.archive(projectForm.id, true)
+async function setProjectArchived(id: string, archived: boolean): Promise<void> {
+  const result = await window.commandhub.projects.archive(id, archived)
   projectOpen.value = false
-  store.message = result.ok ? 'msgProjectArchived' : errorText(result.error)
-  const listed = await window.commandhub.projects.list(false)
+  store.message = result.ok
+    ? archived
+      ? 'msgProjectArchived'
+      : 'msgProjectRestored'
+    : errorText(result.error)
+  const listed = await window.commandhub.projects.list(true)
   if (listed.ok) {
     store.projects = listed.data
   }
+  await store.refreshCommands()
 }
 
 async function quitApp(quit: boolean): Promise<void> {
@@ -758,57 +781,91 @@ async function restoreBackup(): Promise<void> {
     </header>
     <div class="workspace">
       <aside class="nav" :class="{ collapsed: store.navCollapsed }">
+        <div class="nav-tools">
+          <button
+            class="nav-toggle"
+            type="button"
+            :title="store.navCollapsed ? t('expandNav') : t('collapseNav')"
+            @click="store.navCollapsed = !store.navCollapsed"
+          >
+            <Icon :name="store.navCollapsed ? 'chevron_right' : 'chevron_left'" :size="18" />
+          </button>
+        </div>
         <nav :aria-label="t('workbench')">
           <div class="nav-label">{{ t('workbench') }}</div>
           <button
             class="nav-item"
             :class="{ active: store.scope === 'all' }"
+            :title="store.navCollapsed ? t('allCommands') : undefined"
             @click="selectScope('all')"
           >
             <Icon name="terminal" :size="18" />
-            {{ t('allCommands') }}
+            <span class="nav-text">{{ t('allCommands') }}</span>
           </button>
           <button
             class="nav-item"
             :class="{ active: store.scope === 'favorites' }"
+            :title="store.navCollapsed ? t('favorites') : undefined"
             @click="selectScope('favorites')"
           >
             <Icon name="star" :size="18" />
-            {{ t('favorites') }}
+            <span class="nav-text">{{ t('favorites') }}</span>
           </button>
           <button
             class="nav-item"
             :class="{ active: store.scope === 'recent' }"
+            :title="store.navCollapsed ? t('recent') : undefined"
             @click="selectScope('recent')"
           >
             <Icon name="schedule" :size="18" />
-            {{ t('recent') }}
+            <span class="nav-text">{{ t('recent') }}</span>
           </button>
           <button
             class="nav-item"
             :class="{ active: store.scope === 'history' }"
+            :title="store.navCollapsed ? t('history') : undefined"
             @click="selectScope('history')"
           >
             <Icon name="history" :size="18" />
-            {{ t('history') }}
+            <span class="nav-text">{{ t('history') }}</span>
           </button>
         </nav>
         <nav :aria-label="t('projects')">
           <div class="nav-label">{{ t('projects') }}</div>
           <button
-            v-for="project in store.projects"
+            v-for="project in openProjects"
             :key="project.id"
             class="nav-item"
             :class="{ active: store.scope === 'project' && store.projectId === project.id }"
+            :title="store.navCollapsed ? projectLabel(project) : undefined"
             @click="selectScope('project', project.id)"
             @dblclick="openProjectForm(project)"
           >
             <Icon name="folder" :size="18" :style="{ color: project.color }" />
-            <span class="nav-name">{{ projectLabel(project) }}</span>
+            <span class="nav-name nav-text">{{ projectLabel(project) }}</span>
           </button>
-          <button class="text-btn" @click="openProjectForm()">
+          <button
+            class="text-btn"
+            :title="store.navCollapsed ? t('newProject') : undefined"
+            @click="openProjectForm()"
+          >
             <Icon name="create_new_folder" :size="18" />
-            {{ t('newProject') }}
+            <span class="nav-text">{{ t('newProject') }}</span>
+          </button>
+        </nav>
+        <nav v-if="archivedProjects.length" :aria-label="t('archivedProjects')">
+          <div class="nav-label">{{ t('archivedProjects') }}</div>
+          <button
+            v-for="project in archivedProjects"
+            :key="project.id"
+            class="nav-item archived"
+            :class="{ active: store.scope === 'project' && store.projectId === project.id }"
+            :title="store.navCollapsed ? projectLabel(project) : undefined"
+            @click="selectScope('project', project.id)"
+            @dblclick="openProjectForm(project)"
+          >
+            <Icon name="folder" :size="18" :style="{ color: project.color }" />
+            <span class="nav-name nav-text">{{ projectLabel(project) }}</span>
           </button>
         </nav>
       </aside>
@@ -817,11 +874,9 @@ async function restoreBackup(): Promise<void> {
           <main class="list">
             <section class="page">
               <div class="page-head">
-                <div>
+                <div class="page-title-row">
                   <h1>{{ pageTitle() }}</h1>
-                  <p class="muted">{{ pageSubtitle() }}</p>
-                </div>
-                <div class="list-head">
+                  <div class="list-head">
                   <label v-if="store.scope !== 'history'" class="search-field">
                     <span class="sr-only">{{ t('search') }}</span>
                     <Icon name="search" :size="16" />
@@ -858,11 +913,15 @@ async function restoreBackup(): Promise<void> {
                     <Icon name="delete_sweep" :size="16" />
                     {{ t('clearHistory') }}
                   </button>
+                  </div>
                 </div>
+                <p class="muted">{{ pageSubtitle() }}</p>
               </div>
               <section v-if="store.scope === 'project' && store.activeProject" class="project-home">
                 <div class="project-card">
                   <div class="project-facts">
+                    <span class="tag">{{ projectShellTag(store.activeProject.defaultShell) }}</span>
+                    <p v-if="store.activeProject.archivedAt" class="muted">{{ t('archivedNote') }}</p>
                     <div class="project-fact">
                       <span>{{ t('description') }}</span>
                       <p>{{ store.activeProject.description || t('noDescription') }}</p>
@@ -882,6 +941,14 @@ async function restoreBackup(): Promise<void> {
                     >
                       <Icon name="edit" :size="16" />
                       {{ t('editProject') }}
+                    </button>
+                    <button
+                      v-if="store.activeProject.archivedAt"
+                      class="ghost"
+                      type="button"
+                      @click="setProjectArchived(store.activeProject.id, false)"
+                    >
+                      {{ t('unarchive') }}
                     </button>
                     <button
                       v-if="store.activeProject.kind !== 'general'"
@@ -1212,8 +1279,21 @@ async function restoreBackup(): Promise<void> {
         </div>
         <div class="actions">
           <button class="primary" type="submit">{{ t('save') }}</button>
-          <button v-if="projectForm.id" class="danger" type="button" @click="archiveCurrentProject">
+          <button
+            v-if="projectForm.id && projectForm.id !== GENERAL_PROJECT_ID && !editingArchived"
+            class="danger"
+            type="button"
+            @click="setProjectArchived(projectForm.id, true)"
+          >
             {{ t('archive') }}
+          </button>
+          <button
+            v-if="projectForm.id && projectForm.id !== GENERAL_PROJECT_ID && editingArchived"
+            class="ghost"
+            type="button"
+            @click="setProjectArchived(projectForm.id, false)"
+          >
+            {{ t('unarchive') }}
           </button>
           <button class="ghost" type="button" @click="projectOpen = false">
             {{ t('cancel') }}
