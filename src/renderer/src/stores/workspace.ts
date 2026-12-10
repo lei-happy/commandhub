@@ -1,0 +1,262 @@
+import { defineStore } from 'pinia'
+import { computed, ref } from 'vue'
+import type {
+  AppInfo,
+  CommandDetail,
+  CommandInput,
+  CommandSummary,
+  ExecutionPlan,
+  ExecutionResult,
+  HistoryEntry,
+  ListScope,
+  Project,
+  SearchQuery,
+  SessionInfo,
+  Settings,
+  ShellDetection,
+  SortMode
+} from '@shared/types'
+
+const defaultSettings: Settings = {
+  theme: 'system',
+  terminalTheme: 'dark',
+  noProfile: false,
+  preferredShell: 'auto',
+  locale: 'zh-CN'
+}
+
+export const useWorkspace = defineStore('workspace', () => {
+  const projects = ref<Project[]>([])
+  const scope = ref<ListScope>('all')
+  const projectId = ref<string | null>(null)
+  const query = ref('')
+  const sort = ref<SortMode>('relevance')
+  const commands = ref<CommandSummary[]>([])
+  const sortLabel = ref('最近更新')
+  const selectedId = ref<string | null>(null)
+  const detail = ref<CommandDetail | null>(null)
+  const sessions = ref<SessionInfo[]>([])
+  const activeSessionId = ref<string | null>(null)
+  const settings = ref<Settings>({ ...defaultSettings })
+  const info = ref<AppInfo | null>(null)
+  const shells = ref<ShellDetection>({ pwsh: null, powershell: null })
+  const history = ref<HistoryEntry[]>([])
+  const historyQuery = ref('')
+  const paletteOpen = ref(false)
+  const navCollapsed = ref(false)
+  const detailOpen = ref(true)
+  const terminalCollapsed = ref(false)
+  const terminalHeight = ref(280)
+  const message = ref('就绪')
+  const plan = ref<ExecutionPlan | null>(null)
+  const planAcks = ref({ danger: false, cwdMismatch: false, manualIdle: false })
+  const runResult = ref<ExecutionResult | null>(null)
+  const quitSessions = ref<SessionInfo[]>([])
+
+  const activeProject = computed(
+    () => projects.value.find((project) => project.id === projectId.value) ?? null
+  )
+  const activeSession = computed(
+    () => sessions.value.find((session) => session.id === activeSessionId.value) ?? null
+  )
+  const shellLabel = computed(() => {
+    if (shells.value.pwsh) {
+      return 'PowerShell 7'
+    }
+    if (shells.value.powershell) {
+      return 'Windows PowerShell 5.1'
+    }
+    return '未找到 PowerShell'
+  })
+
+  async function boot(): Promise<void> {
+    const [projectResult, settingResult, infoResult, shellResult, sessionResult] =
+      await Promise.all([
+        window.commandhub.projects.list(false),
+        window.commandhub.settings.get(),
+        window.commandhub.app.info(),
+        window.commandhub.shell.detect(),
+        window.commandhub.terminals.list()
+      ])
+    if (projectResult.ok) {
+      projects.value = projectResult.data
+    }
+    if (settingResult.ok) {
+      settings.value = settingResult.data
+    }
+    if (infoResult.ok) {
+      info.value = infoResult.data
+    }
+    if (shellResult.ok) {
+      shells.value = shellResult.data
+    }
+    if (sessionResult.ok) {
+      sessions.value = sessionResult.data
+      activeSessionId.value = sessionResult.data[0]?.id ?? null
+    }
+    await refreshCommands()
+  }
+
+  async function refreshCommands(): Promise<void> {
+    if (scope.value === 'history') {
+      await refreshHistory()
+      return
+    }
+    const search: SearchQuery = {
+      text: query.value,
+      scope: scope.value,
+      projectId: scope.value === 'project' ? projectId.value : null,
+      sort: sort.value,
+      includeArchived: false
+    }
+    const result = await window.commandhub.commands.search(search)
+    if (!result.ok) {
+      message.value = result.error.message
+      return
+    }
+    commands.value = result.data.items
+    sortLabel.value = result.data.sortLabel
+  }
+
+  async function refreshHistory(): Promise<void> {
+    const result = await window.commandhub.history.list(historyQuery.value, projectId.value, 'all')
+    if (result.ok) {
+      history.value = result.data
+    }
+  }
+
+  async function openCommand(id: string): Promise<void> {
+    selectedId.value = id
+    detailOpen.value = true
+    const result = await window.commandhub.commands.get(id)
+    if (result.ok) {
+      detail.value = result.data
+    }
+  }
+
+  async function saveCommand(input: CommandInput): Promise<void> {
+    const result = await window.commandhub.commands.save(input)
+    if (!result.ok) {
+      message.value = result.error.message
+      return
+    }
+    detail.value = result.data
+    selectedId.value = result.data.id
+    message.value = '命令已保存'
+    await refreshCommands()
+  }
+
+  function upsertSession(session: SessionInfo): void {
+    const index = sessions.value.findIndex((item) => item.id === session.id)
+    if (index >= 0) {
+      sessions.value[index] = session
+    } else {
+      sessions.value.push(session)
+    }
+  }
+
+  async function createTerminal(cwd: string | null = null): Promise<void> {
+    const result = await window.commandhub.terminals.create({
+      projectId: projectId.value,
+      shell: null,
+      cwd,
+      cols: 120,
+      rows: 30
+    })
+    if (!result.ok) {
+      message.value = result.error.message
+      return
+    }
+    upsertSession(result.data)
+    activeSessionId.value = result.data.id
+    terminalCollapsed.value = false
+  }
+
+  async function prepare(mode: ExecutionPlan['mode'], manualBody?: string): Promise<void> {
+    const result = await window.commandhub.execution.prepare({
+      mode,
+      commandId: manualBody ? null : (detail.value?.id ?? null),
+      body: manualBody ?? detail.value?.body ?? null,
+      projectId: detail.value?.projectId ?? projectId.value,
+      sessionId: activeSessionId.value,
+      cwdOverride: detail.value?.cwdOverride ?? null,
+      shell: detail.value?.shellType ?? null
+    })
+    if (!result.ok) {
+      message.value = result.error.message
+      return
+    }
+    plan.value = result.data
+    planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
+  }
+
+  async function confirmPlan(): Promise<void> {
+    if (!plan.value) {
+      return
+    }
+    const result = await window.commandhub.execution.execute({
+      planId: plan.value.id,
+      ...planAcks.value
+    })
+    if (!result.ok) {
+      message.value = result.error.message
+      return
+    }
+    runResult.value = result.data
+    message.value = result.data.message
+    plan.value = null
+    if (result.data.runId) {
+      await refreshCommands()
+    }
+  }
+
+  function applyTheme(): void {
+    const dark =
+      settings.value.theme === 'dark' ||
+      (settings.value.theme === 'system' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches)
+    document.documentElement.classList.toggle('dark', dark)
+  }
+
+  return {
+    projects,
+    scope,
+    projectId,
+    query,
+    sort,
+    commands,
+    sortLabel,
+    selectedId,
+    detail,
+    sessions,
+    activeSessionId,
+    settings,
+    info,
+    shells,
+    history,
+    historyQuery,
+    paletteOpen,
+    navCollapsed,
+    detailOpen,
+    terminalCollapsed,
+    terminalHeight,
+    message,
+    plan,
+    planAcks,
+    runResult,
+    quitSessions,
+    activeProject,
+    activeSession,
+    shellLabel,
+    boot,
+    refreshCommands,
+    refreshHistory,
+    openCommand,
+    saveCommand,
+    upsertSession,
+    createTerminal,
+    prepare,
+    confirmPlan,
+    applyTheme
+  }
+})

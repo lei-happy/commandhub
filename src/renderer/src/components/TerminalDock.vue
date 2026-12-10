@@ -1,0 +1,166 @@
+<script setup lang="ts">
+import { FitAddon } from '@xterm/addon-fit'
+import { Terminal } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useWorkspace } from '../stores/workspace'
+
+const store = useWorkspace()
+const host = ref<HTMLElement | null>(null)
+const terms = new Map<string, { term: Terminal; fit: FitAddon; el: HTMLElement }>()
+let stops: Array<() => void> = []
+
+function theme(): { background: string; foreground: string; cursor: string } {
+  const dark = store.settings.terminalTheme === 'dark'
+  return dark
+    ? { background: '#1e1e1e', foreground: '#e8eaed', cursor: '#e8eaed' }
+    : { background: '#ffffff', foreground: '#1b1e24', cursor: '#1b1e24' }
+}
+
+function ensure(id: string): void {
+  if (terms.has(id) || !host.value) {
+    return
+  }
+  const el = document.createElement('div')
+  el.className = 'term-host'
+  host.value.appendChild(el)
+  const term = new Terminal({
+    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+    fontSize: 14,
+    scrollback: 5000,
+    cursorBlink: true,
+    theme: theme()
+  })
+  const fit = new FitAddon()
+  term.loadAddon(fit)
+  term.open(el)
+  fit.fit()
+  term.onData((data) => {
+    void window.commandhub.terminals.input(id, data)
+  })
+  term.attachCustomKeyEventHandler((event) => {
+    if (event.type !== 'keydown') {
+      return true
+    }
+    if (event.ctrlKey && event.shiftKey && event.code === 'KeyC') {
+      const selection = term.getSelection()
+      if (selection) {
+        void navigator.clipboard.writeText(selection)
+      }
+      return false
+    }
+    if (event.ctrlKey && event.shiftKey && event.code === 'KeyV') {
+      void navigator.clipboard.readText().then((text) => term.paste(text))
+      return false
+    }
+    return true
+  })
+  const observer = new ResizeObserver(() => sync(id))
+  observer.observe(el)
+  terms.set(id, { term, fit, el })
+  sync(id)
+}
+
+function sync(id: string): void {
+  const item = terms.get(id)
+  if (!item) {
+    return
+  }
+  item.fit.fit()
+  void window.commandhub.terminals.resize(id, item.term.cols, item.term.rows)
+}
+
+function startResize(event: PointerEvent): void {
+  const startY = event.clientY
+  const startH = store.terminalHeight
+  const move = (ev: PointerEvent): void => {
+    store.terminalHeight = Math.max(
+      120,
+      Math.min(window.innerHeight - 180, startH + (startY - ev.clientY))
+    )
+  }
+  const up = (): void => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
+
+function showActive(): void {
+  if (store.activeSessionId) {
+    ensure(store.activeSessionId)
+  }
+  for (const [id, item] of terms) {
+    item.el.style.display = id === store.activeSessionId ? 'block' : 'none'
+  }
+}
+
+onMounted(() => {
+  stops = [
+    window.commandhub.terminals.onData(({ sessionId, data }) => {
+      ensure(sessionId)
+      terms.get(sessionId)?.term.write(data, () => {
+        void window.commandhub.terminals.ack(sessionId, data.length)
+      })
+    }),
+    window.commandhub.terminals.onStatus((session) => store.upsertSession(session)),
+    window.commandhub.terminals.onExit(({ sessionId }) => {
+      const item = terms.get(sessionId)
+      item?.term.dispose()
+      item?.el.remove()
+      terms.delete(sessionId)
+    })
+  ]
+  for (const session of store.sessions) {
+    ensure(session.id)
+  }
+  showActive()
+})
+
+watch(() => store.activeSessionId, showActive)
+watch(
+  () => store.sessions.map((session) => session.id).join(','),
+  () => {
+    for (const session of store.sessions) {
+      ensure(session.id)
+    }
+    showActive()
+  }
+)
+
+onBeforeUnmount(() => {
+  for (const stop of stops) {
+    stop()
+  }
+  for (const item of terms.values()) {
+    item.term.dispose()
+  }
+})
+</script>
+
+<template>
+  <div
+    class="dock"
+    :style="{ height: store.terminalCollapsed ? '36px' : `${store.terminalHeight}px` }"
+  >
+    <div class="dock-resizer" @pointerdown="startResize" />
+    <div class="dock-head">
+      <button
+        v-for="session in store.sessions"
+        :key="session.id"
+        class="text-btn"
+        :class="{ active: session.id === store.activeSessionId }"
+        @click="store.activeSessionId = session.id"
+      >
+        {{ session.title }} · {{ session.state }}
+      </button>
+      <button class="text-btn" @click="store.createTerminal()">新建终端</button>
+      <span class="spacer" />
+      <button class="text-btn" @click="store.terminalCollapsed = !store.terminalCollapsed">
+        {{ store.terminalCollapsed ? '展开' : '折叠' }}
+      </button>
+    </div>
+    <div v-show="!store.terminalCollapsed" ref="host" class="term-wrap" />
+  </div>
+</template>

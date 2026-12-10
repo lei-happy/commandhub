@@ -1,0 +1,273 @@
+import { randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import * as pty from 'node-pty'
+import { AppError } from '@shared/errors'
+import type { SessionInfo, SessionState, ShellKind } from '@shared/types'
+import { buildShellArgs, ensureIntegrationScript } from './integration'
+import { pullMarkers } from './markers'
+
+interface LiveSession {
+  id: string
+  shell: ShellKind
+  projectId: string | null
+  projectName: string
+  initialCwd: string
+  cwd: string | null
+  integration: boolean
+  state: SessionState
+  exitCode: number | null
+  title: string
+  startedAt: string
+  pty: pty.IPty | null
+  buffer: string
+  pendingBytes: number
+  paused: boolean
+}
+
+export class SessionManager extends EventEmitter {
+  private readonly sessions = new Map<string, LiveSession>()
+
+  constructor(private readonly userData: string) {
+    super()
+  }
+
+  list(): SessionInfo[] {
+    return [...this.sessions.values()].map((session) => this.snapshot(session))
+  }
+
+  get(id: string): SessionInfo {
+    return this.snapshot(this.require(id))
+  }
+
+  create(input: {
+    shell: ShellKind
+    shellPath: string
+    projectId: string | null
+    projectName: string
+    cwd: string
+    cols: number
+    rows: number
+    noProfile: boolean
+  }): SessionInfo {
+    const id = randomUUID()
+    const title = `${input.shell === 'pwsh' ? 'PowerShell 7' : 'Windows PowerShell'} · ${input.projectName}`
+    const session: LiveSession = {
+      id,
+      shell: input.shell,
+      projectId: input.projectId,
+      projectName: input.projectName,
+      initialCwd: input.cwd,
+      cwd: null,
+      integration: false,
+      state: 'starting',
+      exitCode: null,
+      title,
+      startedAt: new Date().toISOString(),
+      pty: null,
+      buffer: '',
+      pendingBytes: 0,
+      paused: false
+    }
+    try {
+      const script = ensureIntegrationScript(this.userData)
+      const args = buildShellArgs(input.shell, input.cwd, script, input.noProfile)
+      session.pty = pty.spawn(input.shellPath, args, {
+        name: 'xterm-256color',
+        cols: input.cols,
+        rows: input.rows,
+        cwd: input.cwd,
+        env: shellEnvironment(),
+        useConpty: true
+      })
+      session.pty.onData((data) => this.onData(session, data))
+      session.pty.onExit(({ exitCode }) => {
+        session.state = 'exited'
+        session.exitCode = exitCode
+        this.emit('status', this.snapshot(session))
+        this.emit('exit', { sessionId: session.id, exitCode })
+      })
+    } catch {
+      session.state = 'failed'
+    }
+    this.sessions.set(id, session)
+    this.emit('status', this.snapshot(session))
+    return this.snapshot(session)
+  }
+
+  write(id: string, data: string): void {
+    const session = this.require(id)
+    if (!session.pty || session.state === 'exited' || session.state === 'failed') {
+      throw new AppError('session_closed', '终端已经退出')
+    }
+    session.pty.write(data)
+    if (data.includes('\r')) {
+      session.state = session.integration ? 'running' : 'unknown'
+      this.emit('status', this.snapshot(session))
+    }
+  }
+
+  resize(id: string, cols: number, rows: number): void {
+    const session = this.require(id)
+    session.pty?.resize(cols, rows)
+  }
+
+  ack(id: string, bytes: number): void {
+    const session = this.sessions.get(id)
+    if (!session) {
+      return
+    }
+    session.pendingBytes = Math.max(0, session.pendingBytes - bytes)
+    if (session.paused && session.pendingBytes < 256_000) {
+      session.paused = false
+      session.pty?.resume()
+    }
+  }
+
+  close(id: string): void {
+    const session = this.sessions.get(id)
+    if (!session) {
+      return
+    }
+    try {
+      session.pty?.kill()
+    } catch {
+      session.state = 'exited'
+    }
+  }
+
+  interrupt(id: string): void {
+    const session = this.require(id)
+    if (!session.pty || session.state === 'exited' || session.state === 'failed') {
+      return
+    }
+    session.pty.write('\u0003')
+  }
+
+  async waitForIdle(id: string, timeoutMs: number): Promise<boolean> {
+    const current = this.require(id)
+    if (current.state === 'idle' && current.cwd) {
+      return true
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        cleanup()
+        resolve(false)
+      }, timeoutMs)
+      const onStatus = (info: SessionInfo): void => {
+        if (info.id !== id) {
+          return
+        }
+        if (info.state === 'idle' && info.cwd) {
+          cleanup()
+          resolve(true)
+          return
+        }
+        if (info.state === 'failed' || info.state === 'exited') {
+          cleanup()
+          resolve(false)
+        }
+      }
+      const cleanup = (): void => {
+        clearTimeout(timer)
+        this.off('status', onStatus)
+      }
+      this.on('status', onStatus)
+    })
+  }
+
+  closeAll(): void {
+    for (const session of this.sessions.values()) {
+      try {
+        session.pty?.kill()
+      } catch {
+        // 进程可能已经退出。
+      }
+    }
+  }
+
+  private onData(session: LiveSession, data: string): void {
+    session.buffer += data
+    const pulled = pullMarkers(session.buffer)
+    session.buffer = pulled.remain
+    for (const marker of pulled.markers) {
+      this.applyMarker(session, marker)
+    }
+    if (pulled.visible.length > 0) {
+      session.pendingBytes += pulled.visible.length
+      this.emit('output', { sessionId: session.id, data: pulled.visible })
+      if (!session.paused && session.pendingBytes > 1_000_000) {
+        session.paused = true
+        session.pty?.pause()
+      }
+    }
+  }
+
+  private applyMarker(
+    session: LiveSession,
+    marker: ReturnType<typeof pullMarkers>['markers'][number]
+  ): void {
+    switch (marker.kind) {
+      case 'ready':
+        session.integration = true
+        break
+      case 'failed':
+        session.integration = false
+        session.state = 'unknown'
+        break
+      case 'prompt-start':
+        break
+      case 'prompt-end':
+        session.integration = true
+        session.cwd = marker.cwd ?? session.cwd
+        session.state = 'idle'
+        break
+      case 'command-end':
+        this.emit('command-end', {
+          sessionId: session.id,
+          exitCode: marker.exitCode ?? null,
+          success: marker.success === true
+        })
+        break
+      default: {
+        const neverMarker: never = marker.kind
+        void neverMarker
+      }
+    }
+    this.emit('status', this.snapshot(session))
+  }
+
+  private require(id: string): LiveSession {
+    const session = this.sessions.get(id)
+    if (!session) {
+      throw new AppError('not_found', '终端不存在')
+    }
+    return session
+  }
+
+  private snapshot(session: LiveSession): SessionInfo {
+    return {
+      id: session.id,
+      shell: session.shell,
+      projectId: session.projectId,
+      projectName: session.projectName,
+      initialCwd: session.initialCwd,
+      cwd: session.cwd,
+      integration: session.integration,
+      state: session.state,
+      exitCode: session.exitCode,
+      title: session.title,
+      startedAt: session.startedAt
+    }
+  }
+}
+
+function shellEnvironment(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined || key === 'ELECTRON_RUN_AS_NODE') {
+      continue
+    }
+    env[key] = value
+  }
+  return env
+}
