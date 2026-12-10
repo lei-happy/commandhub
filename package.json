@@ -1,6 +1,6 @@
 {
   "name": "commandhub",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "开发命令工作台：本地命令库、历史检索与真实 PowerShell 终端",
   "main": "./out/main/index.js",
   "author": "CommandHub",
