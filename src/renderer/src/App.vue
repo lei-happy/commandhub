@@ -417,10 +417,28 @@ function reasonText(reason: string): string {
   return te(reason) ? t(reason) : reason
 }
 
+function runSessionBlocked(): boolean {
+  const plan = store.plan
+  return Boolean(plan && plan.mode === 'run-session' && plan.sessionState !== 'idle')
+}
+
+function runSessionDirectoryChoice(): boolean {
+  const plan = store.plan
+  return Boolean(
+    plan && plan.mode === 'run-session' && plan.sessionState === 'idle' && plan.cwdMismatch
+  )
+}
+
 function planNoteText(): string {
   const plan = store.plan
   if (!plan) {
     return ''
+  }
+  if (plan.mode === 'run-session' && plan.sessionState !== 'idle') {
+    return plan.sessionId ? t('planBusy') : t('planNoSession')
+  }
+  if (plan.mode === 'run-session' && plan.cwdMismatch) {
+    return t('planDirectoryChoice')
   }
   switch (plan.mode) {
     case 'fill':
@@ -651,6 +669,20 @@ async function confirmHistoryImport(mode: 'all' | 'skip-sensitive' | 'redact'): 
       })
     : errorText(imported.error)
   await store.refreshHistory()
+}
+
+async function runInNewTerminal(): Promise<void> {
+  const error = await store.launchInNewTerminal()
+  planError.value = error ?? ''
+}
+
+async function runHereAfterCd(): Promise<void> {
+  const error = await store.confirmPlan({
+    danger: store.planAcks.danger,
+    cwdMismatch: true,
+    manualIdle: false
+  })
+  planError.value = error ?? ''
 }
 
 async function continuePlan(): Promise<void> {
@@ -1326,7 +1358,7 @@ async function restoreBackup(): Promise<void> {
             })
           }}
         </p>
-        <p v-if="store.plan.cwdMismatch" class="risk">
+        <p v-if="store.plan.cwdMismatch && !runSessionBlocked()" class="risk">
           {{ t('cwdMismatch', { cwd: store.plan.sessionCwd || t('unknown') }) }}
         </p>
         <ul v-if="store.plan.riskReasons.length" class="risk">
@@ -1334,13 +1366,18 @@ async function restoreBackup(): Promise<void> {
         </ul>
         <pre class="mono">{{ store.plan.body }}</pre>
         <p v-if="planError" class="risk">{{ planError }}</p>
-        <label v-if="store.plan.riskLevel === 'normal' && !store.plan.cwdMismatch" class="check">
+        <label
+          v-if="
+            store.plan.riskLevel === 'normal' && !store.plan.cwdMismatch && !runSessionBlocked()
+          "
+          class="check"
+        >
           <input v-model="skipRunHintChecked" type="checkbox" /> {{ t('skipNext') }}
         </label>
         <label v-if="store.plan.riskLevel !== 'normal'"
           ><input v-model="store.planAcks.danger" type="checkbox" /> {{ t('ackDanger') }}</label
         >
-        <label v-if="store.plan.cwdMismatch"
+        <label v-if="store.plan.mode === 'fill' && store.plan.cwdMismatch"
           ><input v-model="store.planAcks.cwdMismatch" type="checkbox" /> {{ t('ackCwd') }}</label
         >
         <label v-if="store.plan.mode === 'fill' && store.plan.sessionState !== 'idle'">
@@ -1348,7 +1385,30 @@ async function restoreBackup(): Promise<void> {
           {{ t('ackIdle') }}
         </label>
         <div class="actions">
-          <button class="primary" type="button" @click="continuePlan">{{ t('continue') }}</button>
+          <button
+            v-if="runSessionBlocked() || runSessionDirectoryChoice()"
+            class="primary"
+            type="button"
+            @click="runInNewTerminal"
+          >
+            {{ runSessionDirectoryChoice() ? t('runNewInDirectory') : t('runNewInstead') }}
+          </button>
+          <button
+            v-if="runSessionDirectoryChoice()"
+            class="ghost"
+            type="button"
+            @click="runHereAfterCd"
+          >
+            {{ t('runHereAfterCd') }}
+          </button>
+          <button
+            v-if="!runSessionBlocked() && !runSessionDirectoryChoice()"
+            class="primary"
+            type="button"
+            @click="continuePlan"
+          >
+            {{ t('continue') }}
+          </button>
           <button class="ghost" type="button" @click="cancelPlan">{{ t('cancel') }}</button>
         </div>
       </div>

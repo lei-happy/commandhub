@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { i18n } from '../locales/i18n'
-import { displayShellLabel, errorText } from '../locales/text'
+import { modeUsesSession, quickRunMode } from '@shared/executionTarget'
 import type {
   AppInfo,
   CommandDetail,
@@ -18,6 +17,8 @@ import type {
   ShellDetection,
   SortMode
 } from '@shared/types'
+import { i18n } from '../locales/i18n'
+import { displayShellLabel, errorText } from '../locales/text'
 
 const defaultSettings: Settings = {
   theme: 'system',
@@ -81,14 +82,12 @@ export const useWorkspace = defineStore('workspace', () => {
   })
 
   async function boot(): Promise<void> {
-    const [projectResult, settingResult, infoResult, shellResult, sessionResult] =
-      await Promise.all([
-        window.commandhub.projects.list(true),
-        window.commandhub.settings.get(),
-        window.commandhub.app.info(),
-        window.commandhub.shell.detect(),
-        window.commandhub.terminals.list()
-      ])
+    const [projectResult, settingResult, infoResult, sessionResult] = await Promise.all([
+      window.commandhub.projects.list(true),
+      window.commandhub.settings.get(),
+      window.commandhub.app.info(),
+      window.commandhub.terminals.list()
+    ])
     if (projectResult.ok) {
       projects.value = projectResult.data
     }
@@ -98,14 +97,16 @@ export const useWorkspace = defineStore('workspace', () => {
     if (infoResult.ok) {
       info.value = infoResult.data
     }
-    if (shellResult.ok) {
-      shells.value = shellResult.data
-    }
     if (sessionResult.ok) {
       sessions.value = sessionResult.data
       activeSessionId.value = sessionResult.data[0]?.id ?? null
     }
     await refreshCommands()
+    void window.commandhub.shell.detect().then((shellResult) => {
+      if (shellResult.ok) {
+        shells.value = shellResult.data
+      }
+    })
   }
 
   async function refreshCommands(): Promise<void> {
@@ -190,7 +191,7 @@ export const useWorkspace = defineStore('workspace', () => {
   }
 
   async function quickRun(command: CommandSummary): Promise<void> {
-    const mode = activeSessionId.value ? 'run-session' : 'new-session'
+    const mode = quickRunMode(activeSession.value?.state)
     if (mode === 'new-session') {
       terminalCollapsed.value = false
       message.value = 'msgStartingTerminal'
@@ -200,7 +201,7 @@ export const useWorkspace = defineStore('workspace', () => {
       commandId: command.id,
       body: null,
       projectId: command.projectId,
-      sessionId: activeSessionId.value,
+      sessionId: modeUsesSession(mode) ? activeSessionId.value : null,
       cwdOverride: command.cwdOverride,
       shell: command.shellType
     })
@@ -233,7 +234,7 @@ export const useWorkspace = defineStore('workspace', () => {
       commandId: manualBody ? null : (detail.value?.id ?? null),
       body: manualBody ?? detail.value?.body ?? null,
       projectId: detail.value?.projectId ?? projectId.value,
-      sessionId: activeSessionId.value,
+      sessionId: modeUsesSession(mode) ? activeSessionId.value : null,
       cwdOverride: detail.value?.cwdOverride ?? null,
       shell: detail.value?.shellType ?? null
     })
@@ -263,11 +264,52 @@ export const useWorkspace = defineStore('workspace', () => {
     return null
   }
 
-  async function confirmPlan(): Promise<string | null> {
+  async function confirmPlan(acks?: {
+    danger: boolean
+    cwdMismatch: boolean
+    manualIdle: boolean
+  }): Promise<string | null> {
     if (!plan.value) {
       return i18n.global.t('msgNothingToConfirm')
     }
-    const error = await finishExecution(plan.value.id, { ...planAcks.value })
+    const error = await finishExecution(plan.value.id, acks ?? { ...planAcks.value })
+    if (!error) {
+      plan.value = null
+    }
+    return error
+  }
+
+  async function launchInNewTerminal(): Promise<string | null> {
+    const current = plan.value
+    if (!current) {
+      return i18n.global.t('msgNothingToConfirm')
+    }
+    terminalCollapsed.value = false
+    const result = await window.commandhub.execution.prepare({
+      mode: 'new-session',
+      commandId: current.commandId,
+      body: current.commandId ? null : current.body,
+      projectId: current.projectId,
+      sessionId: null,
+      cwdOverride: current.cwd,
+      shell: current.shell
+    })
+    if (!result.ok) {
+      const text = errorText(result.error)
+      message.value = text
+      return text
+    }
+    if (result.data.riskLevel !== 'normal') {
+      plan.value = result.data
+      planAcks.value = { danger: false, cwdMismatch: false, manualIdle: false }
+      return null
+    }
+    message.value = 'msgStartingTerminal'
+    const error = await finishExecution(result.data.id, {
+      danger: false,
+      cwdMismatch: false,
+      manualIdle: false
+    })
     if (!error) {
       plan.value = null
     }
@@ -322,6 +364,7 @@ export const useWorkspace = defineStore('workspace', () => {
     quickRun,
     prepare,
     confirmPlan,
+    launchInNewTerminal,
     applyTheme
   }
 })

@@ -39,7 +39,7 @@ export function createMainWindow(theme: ThemeMode): BrowserWindow {
     height: 860,
     minWidth: 1024,
     minHeight: 680,
-    show: false,
+    show: true,
     autoHideMenuBar: true,
     backgroundColor: chromePaint().background,
     icon: windowIcon(),
@@ -59,10 +59,6 @@ export function createMainWindow(theme: ThemeMode): BrowserWindow {
     }
   })
 
-  window.on('ready-to-show', () => {
-    window.show()
-  })
-
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event, url) => {
     const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -80,12 +76,18 @@ export function createMainWindow(theme: ThemeMode): BrowserWindow {
     nativeTheme.removeListener('updated', repaint)
   })
 
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    window.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  } else {
-    window.loadFile(join(__dirname, '../renderer/index.html'))
-  }
   return window
+}
+
+export function loadMainWindow(window: BrowserWindow): void {
+  if (window.isDestroyed()) {
+    return
+  }
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    void window.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  } else {
+    void window.loadFile(join(__dirname, '../renderer/index.html'))
+  }
 }
 
 export async function openExternalUrl(url: string): Promise<void> {

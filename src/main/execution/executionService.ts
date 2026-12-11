@@ -4,6 +4,11 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { OUTPUT_LIMIT, PLAN_TTL_MS } from '@shared/constants'
 import { AppError } from '@shared/errors'
+import {
+  cwdMismatchForSession,
+  modeUsesSession,
+  withDirectoryChange
+} from '@shared/executionTarget'
 import { detectCommandType } from '@shared/search'
 import { assessRisk } from '@shared/risk'
 import { findSecrets, redactSecrets } from '@shared/redact'
@@ -90,9 +95,13 @@ export class ExecutionService {
     if ((input.mode === 'run-subprocess' || input.mode === 'new-session') && expected) {
       assertExistingDirectory(expected)
     }
-    const session = input.sessionId ? this.sessions.get(input.sessionId) : null
-    const cwdMismatch = Boolean(
-      expected && session && (session.cwd === null || !samePath(session.cwd, expected))
+    const session =
+      modeUsesSession(input.mode) && input.sessionId ? this.sessions.get(input.sessionId) : null
+    const cwdMismatch = cwdMismatchForSession(
+      input.mode,
+      expected,
+      session ? session.cwd : undefined,
+      samePath
     )
     const risk = assessRisk(body, command?.riskLevel ?? 'normal')
     const now = Date.now()
@@ -150,20 +159,23 @@ export class ExecutionService {
     if (stored.plan.cwdMismatch && !input.cwdMismatch) {
       throw new AppError('cwd_mismatch', '终端目录和命令目录不一致，需要确认后才能继续')
     }
-    const result = await this.dispatch(stored, input)
+    const result = await this.dispatch(stored, {
+      manualIdle: input.manualIdle,
+      changeDirectory: input.cwdMismatch && stored.plan.cwdMismatch
+    })
     this.plans.delete(input.planId)
     return result
   }
 
   private dispatch(
     stored: StoredPlan,
-    input: { manualIdle: boolean }
+    input: { manualIdle: boolean; changeDirectory: boolean }
   ): Promise<ExecutionResult> | ExecutionResult {
     switch (stored.plan.mode) {
       case 'fill':
         return this.fill(stored, input.manualIdle)
       case 'run-session':
-        return this.runInSession(stored)
+        return this.runInSession(stored, input.changeDirectory)
       case 'run-subprocess':
         return this.runSubprocess(stored)
       case 'new-session':
@@ -216,7 +228,10 @@ export class ExecutionService {
     }
   }
 
-  private async runInSession(stored: StoredPlan): Promise<ExecutionResult> {
+  private async runInSession(
+    stored: StoredPlan,
+    changeDirectory: boolean
+  ): Promise<ExecutionResult> {
     if (!stored.plan.sessionId) {
       throw new AppError('no_session', '请先选择一个终端')
     }
@@ -232,9 +247,14 @@ export class ExecutionService {
       )
     }
     const invocation = this.invocationLine(stored.body)
-    const run = this.startRun(stored, session.cwd, 'running')
+    let line = invocation.line
+    if (changeDirectory && stored.intendedCwd) {
+      assertExistingDirectory(stored.intendedCwd)
+      line = withDirectoryChange(stored.intendedCwd, line, quotePowerShell)
+    }
+    const run = this.startRun(stored, changeDirectory ? stored.intendedCwd : session.cwd, 'running')
     this.pending.set(session.id, run)
-    this.sessions.write(session.id, `${invocation.line}\r`)
+    this.sessions.write(session.id, `${line}\r`)
     return {
       runId: run.runId,
       status: 'running',
@@ -416,7 +436,7 @@ function planNote(mode: ExecutionMode, commandType: 'single' | 'script'): string
     return '只把命令填进终端，不按回车。'
   }
   if (mode === 'new-session') {
-    return '当前没有终端，将新建一个终端并执行。退出码只在会话标记返回后确认，不会把终端进程的退出码当成这条命令的结果。'
+    return '将新建终端，并在命令目录中执行。退出码只在会话标记返回后确认，不会把终端进程的退出码当成这条命令的结果。'
   }
   if (mode === 'run-subprocess') {
     return '在独立进程执行，能得到退出码，但环境变量和工作目录的变化不会回到当前终端。'

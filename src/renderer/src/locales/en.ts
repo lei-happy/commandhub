@@ -186,7 +186,16 @@ export const en = {
     'The separate process finished. Its environment does not return to the interactive terminal.',
   planFill: 'Insert the command into the terminal without pressing Enter.',
   planNewSession:
-    'There is no terminal yet. A new one will open and run the command. The exit code is confirmed only from session markers, not from the terminal process itself.',
+    'A new terminal will open in the command folder and run it. The exit code is confirmed only from session markers, not from the terminal process itself.',
+  planBusy:
+    'The current terminal is busy, so the command cannot be sent there. A new terminal will open in the command folder.',
+  planNoSession:
+    'No terminal can take this command. A new terminal will open in the command folder.',
+  planDirectoryChoice:
+    'The current terminal is idle, but its folder differs from the command folder. Open a new terminal, or enter that folder in this one first.',
+  runNewInstead: 'Run in a new terminal',
+  runNewInDirectory: 'New terminal in that folder',
+  runHereAfterCd: 'Enter the folder, then run here',
   planSubprocess:
     'Run in a separate process to get an exit code. Environment and folder changes do not return to the current terminal.',
   planScript:
