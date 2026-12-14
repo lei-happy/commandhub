@@ -4,6 +4,8 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { errorText } from '../locales/text'
+import { httpLinksOnLine, type TerminalCell } from '../terminal/links'
 import { useWorkspace } from '../stores/workspace'
 import Icon from './Icon.vue'
 
@@ -39,6 +41,33 @@ function theme(): {
       }
 }
 
+function openHttpLink(url: string): void {
+  if (!/^https?:\/\//iu.test(url)) {
+    return
+  }
+  void window.commandhub.app.openExternal(url).then((result) => {
+    if (!result.ok) {
+      store.message = errorText(result.error)
+    }
+  })
+}
+
+function lineCells(line: {
+  length: number
+  getCell(index: number): { getChars(): string; getWidth(): number } | undefined
+}): TerminalCell[] {
+  const cells: TerminalCell[] = []
+  for (let index = 0; index < line.length; index += 1) {
+    const cell = line.getCell(index)
+    const chars = cell?.getChars() ?? ''
+    if (!chars) {
+      continue
+    }
+    cells.push({ chars, width: Math.max(cell?.getWidth() ?? 1, 1) })
+  }
+  return cells
+}
+
 function ensure(id: string): void {
   if (terms.has(id) || !host.value) {
     return
@@ -51,12 +80,39 @@ function ensure(id: string): void {
     fontSize: 14,
     scrollback: 5000,
     cursorBlink: true,
-    theme: theme()
+    theme: theme(),
+    linkHandler: {
+      activate(_event, text) {
+        term.clearSelection()
+        openHttpLink(text)
+      }
+    }
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
   term.open(el)
   fit.fit()
+  term.registerLinkProvider({
+    provideLinks(bufferLineNumber, callback) {
+      const line = term.buffer.active.getLine(bufferLineNumber - 1)
+      if (!line) {
+        callback(undefined)
+        return
+      }
+      const links = httpLinksOnLine(lineCells(line)).map((link) => ({
+        text: link.url,
+        range: {
+          start: { x: link.startX, y: bufferLineNumber },
+          end: { x: link.endX, y: bufferLineNumber }
+        },
+        activate() {
+          term.clearSelection()
+          openHttpLink(link.url)
+        }
+      }))
+      callback(links.length > 0 ? links : undefined)
+    }
+  })
   term.onData((data) => {
     void window.commandhub.terminals.input(id, data)
   })
@@ -64,10 +120,14 @@ function ensure(id: string): void {
     if (event.type !== 'keydown') {
       return true
     }
-    if (event.ctrlKey && event.shiftKey && event.code === 'KeyC') {
+    const copy = event.ctrlKey && event.code === 'KeyC' && !event.altKey
+    if (copy && (event.shiftKey || term.hasSelection())) {
       const selection = term.getSelection()
       if (selection) {
         void navigator.clipboard.writeText(selection)
+        if (!event.shiftKey) {
+          term.clearSelection()
+        }
       }
       return false
     }
