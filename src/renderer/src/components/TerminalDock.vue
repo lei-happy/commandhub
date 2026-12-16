@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { prepareTerminalPaste } from '@shared/terminalInput'
 import { errorText } from '../locales/text'
 import { httpLinksOnLine, type TerminalCell } from '../terminal/links'
 import { useWorkspace } from '../stores/workspace'
@@ -18,6 +19,35 @@ const renameText = ref('')
 const pendingClose = ref<{ id: string; title: string } | null>(null)
 const terms = new Map<string, { term: Terminal; fit: FitAddon; el: HTMLElement }>()
 let stops: Array<() => void> = []
+let swallowNativePaste = false
+
+function armShortcutPaste(): void {
+  swallowNativePaste = true
+  setTimeout(() => {
+    swallowNativePaste = false
+  }, 0)
+}
+
+function isPasteShortcut(event: KeyboardEvent): boolean {
+  return event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'KeyV'
+}
+
+async function pasteClipboard(id: string): Promise<void> {
+  let text: string
+  try {
+    text = await navigator.clipboard.readText()
+  } catch {
+    store.message = 'msgPasteFailed'
+    return
+  }
+  if (!text) {
+    return
+  }
+  const result = await window.commandhub.terminals.input(id, prepareTerminalPaste(text))
+  if (!result.ok) {
+    store.message = errorText(result.error)
+  }
+}
 
 function theme(): {
   background: string
@@ -116,6 +146,17 @@ function ensure(id: string): void {
   term.onData((data) => {
     void window.commandhub.terminals.input(id, data)
   })
+  el.addEventListener(
+    'paste',
+    (event) => {
+      if (!swallowNativePaste) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    true
+  )
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== 'keydown') {
       return true
@@ -131,8 +172,13 @@ function ensure(id: string): void {
       }
       return false
     }
-    if (event.ctrlKey && event.shiftKey && event.code === 'KeyV') {
-      void navigator.clipboard.readText().then((text) => term.paste(text))
+    if (isPasteShortcut(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) {
+        armShortcutPaste()
+        void pasteClipboard(id)
+      }
       return false
     }
     return true

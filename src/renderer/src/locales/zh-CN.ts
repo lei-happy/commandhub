@@ -166,6 +166,7 @@ export const zhCN = {
   msgCommandDeleted: '命令已删除',
   msgProjectDeleted: '项目已删除',
   msgCopied: '已复制，没有执行',
+  msgPasteFailed: '无法读取剪贴板',
   msgHistoryCommand: '历史命令',
   msgHistoryImported: '导入 {inserted} 条，跳过或折叠 {skipped} 条',
   msgSettingsSaved: '设置已保存',

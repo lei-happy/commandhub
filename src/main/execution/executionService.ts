@@ -33,6 +33,7 @@ interface StoredPlan {
   plan: ExecutionPlan
   body: string
   commandId: string | null
+  commandTitle: string | null
   shellPath: string
   intendedCwd: string | null
 }
@@ -132,6 +133,7 @@ export class ExecutionService {
       plan,
       body,
       commandId: command?.id ?? null,
+      commandTitle: command?.title.trim() || null,
       shellPath: resolved.path,
       intendedCwd: expected
     })
@@ -255,6 +257,7 @@ export class ExecutionService {
     const run = this.startRun(stored, changeDirectory ? stored.intendedCwd : session.cwd, 'running')
     this.pending.set(session.id, run)
     this.sessions.write(session.id, `${line}\r`)
+    this.applyCommandTitle(session.id, stored.commandTitle)
     return {
       runId: run.runId,
       status: 'running',
@@ -279,7 +282,8 @@ export class ExecutionService {
       cols: 120,
       rows: 30,
       noProfile: getSettings(this.database()).noProfile,
-      shellLabel: stored.plan.shellLabel
+      shellLabel: stored.plan.shellLabel,
+      title: stored.commandTitle ?? undefined
     })
     const idle = await this.sessions.waitForIdle(created.id, 12_000)
     const fresh = this.sessions.get(created.id)
@@ -368,6 +372,13 @@ export class ExecutionService {
     if (!before || !after || !samePath(before, after)) {
       throw new AppError('context_changed', '终端目录已变化，请重新确认')
     }
+  }
+
+  private applyCommandTitle(sessionId: string, title: string | null): void {
+    if (!title) {
+      return
+    }
+    this.sessions.rename(sessionId, title)
   }
 
   private invocationLine(body: string): { line: string } {

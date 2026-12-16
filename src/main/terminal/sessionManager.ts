@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import * as pty from 'node-pty'
 import { AppError } from '@shared/errors'
+import { isBracketedPaste, ptyWriteChunks, sessionTabTitle } from '@shared/terminalInput'
 import type { SessionInfo, SessionState, ShellKind } from '@shared/types'
 import { buildShellArgs } from './integration'
 import { pullMarkers } from './markers'
@@ -45,11 +46,12 @@ export class SessionManager extends EventEmitter {
     rows: number
     noProfile: boolean
     shellLabel?: string
+    title?: string
   }): SessionInfo {
     const id = randomUUID()
     const shellName =
       input.shellLabel ?? (input.shell === 'pwsh' ? 'PowerShell 7' : 'Windows PowerShell')
-    const title = `${shellName} · ${input.projectName}`
+    const title = sessionTabTitle(input.title, `${shellName} · ${input.projectName}`)
     const session: LiveSession = {
       id,
       shell: input.shell,
@@ -100,8 +102,11 @@ export class SessionManager extends EventEmitter {
     if (!session.pty || session.state === 'exited' || session.state === 'failed') {
       throw new AppError('session_closed', '终端已经退出')
     }
-    session.pty.write(data)
-    if (data.includes('\r')) {
+    const ptyProcess = session.pty
+    for (const chunk of ptyWriteChunks(data)) {
+      ptyProcess.write(chunk)
+    }
+    if (data.includes('\r') && !isBracketedPaste(data)) {
       session.state = session.integration ? 'running' : 'unknown'
       this.emit('status', this.snapshot(session))
     }
@@ -140,7 +145,7 @@ export class SessionManager extends EventEmitter {
 
   rename(id: string, title: string): SessionInfo {
     const session = this.require(id)
-    session.title = title.trim().slice(0, 80)
+    session.title = sessionTabTitle(title, title.trim())
     const snapshot = this.snapshot(session)
     this.emit('status', snapshot)
     return snapshot

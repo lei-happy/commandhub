@@ -156,6 +156,7 @@ export const useWorkspace = defineStore('workspace', () => {
     }
     detail.value = result.data
     selectedId.value = result.data.id
+    detailOpen.value = false
     message.value = 'msgCommandSaved'
     await refreshCommands()
   }

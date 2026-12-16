@@ -168,6 +168,7 @@ export const en = {
   msgCommandDeleted: 'Command deleted',
   msgProjectDeleted: 'Project deleted',
   msgCopied: 'Copied. Nothing ran.',
+  msgPasteFailed: 'Could not read the clipboard',
   msgHistoryCommand: 'History command',
   msgHistoryImported: 'Imported {inserted}, skipped or folded {skipped}',
   msgSettingsSaved: 'Settings saved',
