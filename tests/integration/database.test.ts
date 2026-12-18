@@ -2,7 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import Database from 'better-sqlite3'
 import { openDatabase } from '../../src/main/db/connection'
+import { migrate, versionOneSql } from '../../src/main/db/migrate'
 import { saveCommand, searchCommands } from '../../src/main/services/commandService'
 import { createProject } from '../../src/main/services/projectService'
 import { exportDatabase, restoreDatabase } from '../../src/main/services/backupService'
@@ -208,5 +210,45 @@ describe('sqlite commands', () => {
     expect(titles).toContain('保留下来的命令')
     expect(titles).not.toContain('恢复后不应存在')
     restored.close()
+  })
+
+  it('upgrades a version 1 database and then accepts zsh', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commandhub-test-'))
+    dirs.push(dir)
+    const db = new Database(path.join(dir, 'commandhub.db'))
+    db.exec(versionOneSql())
+    db.exec(
+      'CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)'
+    )
+    const now = new Date().toISOString()
+    db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)').run(now)
+    db.prepare(
+      `INSERT INTO projects (
+        id, name, description, root_path, default_shell, color, icon, kind, sort_order, archived_at, created_at, updated_at
+      ) VALUES (?, '旧项目', '', NULL, 'pwsh', '#2457c5', '', 'project', 0, NULL, ?, ?)`
+    ).run('11111111-1111-4111-8111-111111111111', now, now)
+    migrate(db)
+    const version = db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get() as {
+      version: number
+    }
+    expect(version.version).toBe(2)
+    const project = db
+      .prepare('SELECT name, default_shell FROM projects WHERE id = ?')
+      .get('11111111-1111-4111-8111-111111111111') as { name: string; default_shell: string }
+    expect(project).toEqual({ name: '旧项目', default_shell: 'pwsh' })
+    db.prepare(`UPDATE projects SET default_shell = 'zsh' WHERE id = ?`).run(
+      '11111111-1111-4111-8111-111111111111'
+    )
+    db.prepare(
+      `INSERT INTO history_entries (
+        id, source, source_id, fingerprint, body, imported_at
+      ) VALUES ('22222222-2222-4222-8222-222222222222', 'zsh_history', NULL, 'fp', 'pwd', ?)`
+    ).run(now)
+    const history = db.prepare('SELECT source, body FROM history_entries').get() as {
+      source: string
+      body: string
+    }
+    expect(history).toEqual({ source: 'zsh_history', body: 'pwd' })
+    db.close()
   })
 })

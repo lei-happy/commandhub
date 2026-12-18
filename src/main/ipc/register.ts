@@ -1,6 +1,7 @@
 import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { AppError } from '@shared/errors'
+import { shellMismatchMessage } from '@shared/platform'
 import {
   cancelSchema,
   commandIdSchema,
@@ -61,7 +62,7 @@ import {
 import { getSettings, saveSettings } from '../services/settingsService'
 import { exportDatabase, restoreDatabase } from '../services/backupService'
 import { exportJson, importJson, previewJson } from '../services/transferService'
-import { detectShells, resolveShell } from '../terminal/shells'
+import { getPlatform } from '../platform'
 import type { SessionManager } from '../terminal/sessionManager'
 import { assertExistingDirectory } from '../paths'
 import { applyLoginItem } from '../loginItem'
@@ -157,7 +158,7 @@ export function registerIpc(host: Host): void {
   handle('history:delete', historyIdsSchema, ({ ids }) => deleteHistory(host.getDb(), ids))
   handle(
     'history:clear',
-    z.object({ source: z.enum(['psreadline', 'execution', 'all']) }),
+    z.object({ source: z.enum(['psreadline', 'zsh_history', 'execution', 'all']) }),
     ({ source }) => clearHistory(host.getDb(), source)
   )
   handle('history:assign', historyAssignSchema, (input) =>
@@ -172,11 +173,22 @@ export function registerIpc(host: Host): void {
     const db = host.getDb()
     const settings = getSettings(db)
     const project = input.projectId ? getProject(db, input.projectId) : null
-    const detected = detectShells()
-    const shell = resolveShell(
-      input.shell ?? settings.preferredShell,
-      project?.defaultShell ?? 'pwsh',
-      detected,
+    const platform = getPlatform()
+    const explicit = input.shell
+    if (explicit && !platform.supports(explicit)) {
+      throw new AppError('shell_mismatch', shellMismatchMessage(explicit))
+    }
+    const preferred = settings.preferredShell
+    const choice =
+      explicit ?? (preferred !== 'auto' && !platform.supports(preferred) ? 'auto' : preferred)
+    const projectDefault =
+      project?.defaultShell && platform.supports(project.defaultShell)
+        ? project.defaultShell
+        : platform.hostFallback()
+    const shell = platform.resolveShell(
+      choice,
+      projectDefault,
+      platform.detectShells(),
       settings.shellPath
     )
     const cwd = input.cwd ?? project?.rootPath ?? homeDirectory()
@@ -213,7 +225,9 @@ export function registerIpc(host: Host): void {
     host.sessions.close(id)
     return true
   })
-  handle('terminals:rename', terminalRenameSchema, (input) => host.sessions.rename(input.id, input.title))
+  handle('terminals:rename', terminalRenameSchema, (input) =>
+    host.sessions.rename(input.id, input.title)
+  )
 
   handle('execution:prepare', prepareSchema, (input) => host.execution.prepare(input))
   handle('execution:execute', executeSchema, (input) => host.execution.execute(input))
@@ -234,7 +248,7 @@ export function registerIpc(host: Host): void {
     return saved
   })
 
-  handle('shell:detect', emptySchema, () => detectShells())
+  handle('shell:detect', emptySchema, () => getPlatform().detectShells())
   handle('app:info', emptySchema, () => ({
     version: host.version,
     dbPath: host.dbPath,

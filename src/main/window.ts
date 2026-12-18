@@ -17,6 +17,9 @@ function paintChrome(window: BrowserWindow): void {
   }
   const paint = chromePaint()
   window.setBackgroundColor(paint.background)
+  if (process.platform === 'darwin' || typeof window.setTitleBarOverlay !== 'function') {
+    return
+  }
   window.setTitleBarOverlay({
     color: '#00000000',
     symbolColor: paint.symbol,
@@ -25,11 +28,12 @@ function paintChrome(window: BrowserWindow): void {
 }
 
 function windowIcon(): string {
-  const packaged = join(process.resourcesPath, 'icon.ico')
+  const fileName = process.platform === 'darwin' ? 'icon.icns' : 'icon.ico'
+  const packaged = join(process.resourcesPath, fileName)
   if (existsSync(packaged)) {
     return packaged
   }
-  return join(app.getAppPath(), 'build', 'icon.ico')
+  return join(app.getAppPath(), 'build', fileName)
 }
 
 export function createMainWindow(theme: ThemeMode): BrowserWindow {
@@ -44,12 +48,16 @@ export function createMainWindow(theme: ThemeMode): BrowserWindow {
     backgroundColor: chromePaint().background,
     icon: windowIcon(),
     title: 'CommandHub',
-    titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: '#00000000',
-      symbolColor: chromePaint().symbol,
-      height: 48
-    },
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+    ...(process.platform === 'darwin'
+      ? { trafficLightPosition: { x: 14, y: 18 } }
+      : {
+          titleBarOverlay: {
+            color: '#00000000',
+            symbolColor: chromePaint().symbol,
+            height: 48
+          }
+        }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,

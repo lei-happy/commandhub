@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { finalizeShellDetection, resolveShell } from '../../src/main/terminal/shells'
+import { AppError } from '../../src/shared/errors'
+import { finalizeShellDetection, resolveShell } from '../../src/main/platform/win32/shells'
+import { resolveShell as resolveZsh } from '../../src/main/platform/darwin/shells'
 import type { ShellInstall } from '../../src/shared/types'
 
 const installs: ShellInstall[] = [
@@ -84,5 +86,40 @@ describe('shell detection', () => {
     const detected = finalizeShellDetection(installs)
     const resolved = resolveShell('auto', 'powershell', detected, null)
     expect(resolved.label).toBe('PowerShell 7.6.11')
+  })
+
+  it('refuses a zsh command on Windows and keeps inherit on the local shell', () => {
+    const detected = finalizeShellDetection(installs)
+    expect(() => resolveShell('zsh', 'pwsh', detected, null)).toThrow(AppError)
+    const inherited = resolveShell('inherit', 'zsh', detected, null)
+    expect(inherited.kind).toBe('pwsh')
+    expect(inherited.label).toBe('PowerShell 7.6.11')
+  })
+})
+
+describe('zsh detection', () => {
+  const detected = {
+    installs: [
+      {
+        kind: 'zsh' as const,
+        path: '/bin/zsh',
+        version: '5.9',
+        edition: 'zsh',
+        label: 'zsh 5.9'
+      }
+    ],
+    pwsh: null,
+    powershell: null,
+    zsh: '/bin/zsh'
+  }
+
+  it('uses /bin/zsh for inherit even when the project recorded PowerShell', () => {
+    const resolved = resolveZsh('inherit', 'pwsh', detected, null)
+    expect(resolved).toEqual({ kind: 'zsh', path: '/bin/zsh', label: 'zsh 5.9' })
+  })
+
+  it('refuses PowerShell on macOS', () => {
+    expect(() => resolveZsh('pwsh', 'zsh', detected, null)).toThrow(AppError)
+    expect(() => resolveZsh('powershell', 'zsh', detected, null)).toThrow(AppError)
   })
 })

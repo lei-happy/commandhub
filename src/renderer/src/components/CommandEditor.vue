@@ -4,8 +4,10 @@ import { EditorView, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { StreamLanguage, syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
 import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
+import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isDarwin, monoFont } from '../platform'
 import { useWorkspace } from '../stores/workspace'
 
 const { t, locale } = useI18n()
@@ -35,10 +37,10 @@ function themeExtension(): ReturnType<typeof EditorView.theme> {
     '.cm-scroller': {
       height: '100%',
       overflow: 'auto',
-      fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace'
+      fontFamily: monoFont
     },
     '.cm-content': {
-      fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+      fontFamily: monoFont,
       fontSize: '13px',
       padding: '8px 0'
     },
@@ -68,8 +70,10 @@ onMounted(() => {
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         lineNumbers(),
-        placeholderCompartment.of(placeholder(t('editorPlaceholder'))),
-        StreamLanguage.define(powerShell),
+        placeholderCompartment.of(
+          placeholder(t(isDarwin() ? 'editorPlaceholderMac' : 'editorPlaceholder'))
+        ),
+        StreamLanguage.define(isDarwin() ? shell : powerShell),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         EditorView.lineWrapping,
         themeCompartment.of(themeExtension()),
@@ -92,7 +96,9 @@ watch(
 
 watch(locale, () => {
   view?.dispatch({
-    effects: placeholderCompartment.reconfigure(placeholder(t('editorPlaceholder')))
+    effects: placeholderCompartment.reconfigure(
+      placeholder(t(isDarwin() ? 'editorPlaceholderMac' : 'editorPlaceholder'))
+    )
   })
 })
 

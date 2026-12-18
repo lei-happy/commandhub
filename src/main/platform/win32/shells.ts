@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { AppError } from '@shared/errors'
+import { shellMismatchMessage } from '@shared/platform'
 import type { ShellChoice, ShellDetection, ShellInstall, ShellKind } from '@shared/types'
-import { samePath } from '../paths'
+import { samePath } from '../../paths'
 
 const SHELL_NAMES = ['pwsh.exe', 'powershell.exe', 'pwsh-preview.exe'] as const
 
@@ -52,7 +53,8 @@ export function finalizeShellDetection(installs: ShellInstall[]): ShellDetection
   return {
     installs: labeled,
     pwsh: labeled.find((item) => item.kind === 'pwsh')?.path ?? null,
-    powershell: labeled.find((item) => item.kind === 'powershell')?.path ?? null
+    powershell: labeled.find((item) => item.kind === 'powershell')?.path ?? null,
+    zsh: labeled.find((item) => item.kind === 'zsh')?.path ?? null
   }
 }
 
@@ -62,11 +64,22 @@ export function resolveShell(
   detected: ShellDetection,
   preferredPath: string | null = null
 ): { kind: ShellKind; path: string; label: string } {
-  const requested: ShellKind | 'auto' = choice === 'inherit' ? projectDefault : choice
+  let requested: ShellKind | 'auto' = choice === 'inherit' ? projectDefault : choice
+  if (requested === 'zsh') {
+    if (choice === 'inherit') {
+      requested = 'auto'
+    } else {
+      throw new AppError('shell_mismatch', shellMismatchMessage('zsh'))
+    }
+  }
   const preferred = preferredPath
     ? detected.installs.find((item) => samePath(item.path, preferredPath))
     : undefined
-  if (preferred && (requested === 'auto' || preferred.kind === requested)) {
+  if (
+    preferred &&
+    preferred.kind !== 'zsh' &&
+    (requested === 'auto' || preferred.kind === requested)
+  ) {
     return { kind: preferred.kind, path: preferred.path, label: preferred.label }
   }
   const install = pickInstall(detected, requested)
@@ -82,10 +95,18 @@ export function resolveShell(
   return { kind: install.kind, path: install.path, label: install.label }
 }
 
-export function shellInstallLabel(kind: ShellKind, version: string, edition: string, filePath: string): string {
+export function shellInstallLabel(
+  kind: ShellKind,
+  version: string,
+  edition: string,
+  filePath: string
+): string {
   const preview = /preview/i.test(version) || /preview/i.test(filePath)
   if (kind === 'powershell' || edition.toLowerCase() === 'desktop') {
     return `Windows PowerShell ${version}`
+  }
+  if (kind === 'zsh') {
+    return version ? `zsh ${version}` : 'zsh'
   }
   return preview ? `PowerShell ${version} 预览版` : `PowerShell ${version}`
 }
@@ -93,6 +114,9 @@ export function shellInstallLabel(kind: ShellKind, version: string, edition: str
 function pickInstall(detected: ShellDetection, kind: ShellKind | 'auto'): ShellInstall | null {
   if (kind === 'powershell') {
     return detected.installs.find((item) => item.kind === 'powershell') ?? null
+  }
+  if (kind === 'zsh') {
+    return null
   }
   const pwsh = detected.installs.find((item) => item.kind === 'pwsh')
   if (pwsh) {
@@ -105,10 +129,27 @@ function pickInstall(detected: ShellDetection, kind: ShellKind | 'auto'): ShellI
 }
 
 function compareInstalls(left: ShellInstall, right: ShellInstall): number {
-  if (left.kind !== right.kind) {
-    return left.kind === 'pwsh' ? -1 : 1
+  const leftRank = shellRank(left.kind)
+  const rightRank = shellRank(right.kind)
+  if (leftRank !== rightRank) {
+    return leftRank - rightRank
   }
   return compareVersions(left.version, right.version)
+}
+
+function shellRank(kind: ShellKind): number {
+  switch (kind) {
+    case 'pwsh':
+      return 0
+    case 'powershell':
+      return 1
+    case 'zsh':
+      return 2
+    default: {
+      const neverKind: never = kind
+      return neverKind
+    }
+  }
 }
 
 function compareVersions(left: string, right: string): number {
@@ -150,7 +191,7 @@ function collectCandidates(): string[] {
     if (!SHELL_NAMES.includes(base as (typeof SHELL_NAMES)[number])) {
       return
     }
-    let resolved = trimmed
+    let resolved: string
     try {
       if (!fs.existsSync(trimmed)) {
         return
@@ -273,8 +314,6 @@ function kindFromPath(filePath: string): ShellKind {
 function decodeConsole(output: Buffer | string): string {
   const buffer = Buffer.isBuffer(output) ? output : Buffer.from(output)
   const text =
-    buffer.length >= 2 && buffer[1] === 0
-      ? buffer.toString('utf16le')
-      : buffer.toString('utf8')
+    buffer.length >= 2 && buffer[1] === 0 ? buffer.toString('utf16le') : buffer.toString('utf8')
   return text.replace(/^\uFEFF/u, '')
 }

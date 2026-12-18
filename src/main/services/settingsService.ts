@@ -33,7 +33,16 @@ export function getSettings(db: AppDatabase): Settings {
       stored.shellPath = typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
     }
   }
-  return { ...DEFAULTS, ...stored }
+  const settings = { ...DEFAULTS, ...stored }
+  if (
+    settings.preferredShell !== 'auto' &&
+    settings.preferredShell !== 'pwsh' &&
+    settings.preferredShell !== 'powershell' &&
+    settings.preferredShell !== 'zsh'
+  ) {
+    settings.preferredShell = 'auto'
+  }
+  return settings
 }
 
 export function saveSettings(db: AppDatabase, settings: Settings): Settings {

@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { HISTORY_IMPORT_LIMIT_BYTES } from '@shared/constants'
 import { AppError } from '@shared/errors'
-import { parsePsReadLineHistory } from '@shared/historyFormat'
+import { getPlatform } from '../platform'
 import { likePattern, normalizeText, tokenizeQuery } from '@shared/search'
 import { findSecrets, redactSecrets } from '@shared/redact'
 import type {
@@ -66,7 +66,7 @@ export function previewHistoryImport(filePath: string): HistoryPreview {
     }
     throw new AppError('invalid_file', '无法读取历史文件')
   }
-  const parsed = parsePsReadLineHistory(content)
+  const parsed = getPlatform().parseHistory(content)
   const samples = parsed.commands.slice(0, 5).map((body) => {
     const secret = findSecrets(body).length > 0
     return { body: secret ? redactSecrets(body).text : body, sensitive: secret }
@@ -86,7 +86,7 @@ export function importHistory(
   mode: SensitiveImportMode
 ): { inserted: number; skipped: number } {
   const content = readHistoryFile(filePath)
-  const parsed = parsePsReadLineHistory(content)
+  const parsed = getPlatform().parseHistory(content)
   const counts = new Map<string, { body: string; count: number; sensitive: boolean }>()
   for (const body of parsed.commands) {
     const sensitive = findSecrets(body).length > 0
@@ -103,13 +103,14 @@ export function importHistory(
     }
   }
   const now = new Date().toISOString()
+  const source = getPlatform().historySource
   const find = db.prepare(
-    `SELECT id FROM history_entries WHERE source = 'psreadline' AND ifnull(source_id, '') = ? AND fingerprint = ?`
+    `SELECT id FROM history_entries WHERE source = ? AND ifnull(source_id, '') = ? AND fingerprint = ?`
   )
   const insert = db.prepare(
     `INSERT INTO history_entries (
       id, source, source_id, fingerprint, body, project_id, cwd, occurred_at, imported_at, sensitive_flag, collapsed_count
-    ) VALUES (?, 'psreadline', ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)`
   )
   const update = db.prepare(
     'UPDATE history_entries SET collapsed_count = ?, body = ?, sensitive_flag = ? WHERE id = ?'
@@ -119,13 +120,22 @@ export function importHistory(
     parsed.commands.length - [...counts.values()].reduce((sum, item) => sum + item.count, 0)
   const write = db.transaction(() => {
     for (const [key, item] of counts) {
-      const existing = find.get(filePath, key) as { id: string } | undefined
+      const existing = find.get(source, filePath, key) as { id: string } | undefined
       if (existing) {
         update.run(item.count, item.body, item.sensitive ? 1 : 0, existing.id)
         skipped += item.count
         continue
       }
-      insert.run(randomUUID(), filePath, key, item.body, now, item.sensitive ? 1 : 0, item.count)
+      insert.run(
+        randomUUID(),
+        source,
+        filePath,
+        key,
+        item.body,
+        now,
+        item.sensitive ? 1 : 0,
+        item.count
+      )
       inserted += 1
       skipped += item.count - 1
     }
@@ -138,7 +148,7 @@ export function listHistory(
   db: AppDatabase,
   text: string,
   projectId: string | null,
-  source: 'psreadline' | 'execution' | 'all'
+  source: HistorySource | 'all'
 ): HistoryEntry[] {
   const clauses: string[] = []
   const params: string[] = []
@@ -190,7 +200,7 @@ export function deleteHistory(db: AppDatabase, ids: string[]): number {
   return run()
 }
 
-export function clearHistory(db: AppDatabase, source: 'psreadline' | 'execution' | 'all'): number {
+export function clearHistory(db: AppDatabase, source: HistorySource | 'all'): number {
   if (source === 'all') {
     return db.prepare('DELETE FROM history_entries').run().changes
   }

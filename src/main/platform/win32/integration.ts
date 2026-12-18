@@ -1,3 +1,8 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { withDirectoryChange } from '@shared/executionTarget'
+import type { SubprocessLaunch, WrittenScript } from '../types'
 
 const SCRIPT = `
 $ErrorActionPreference = 'Continue'
@@ -60,4 +65,22 @@ export function buildShellArgs(
   }
   args.push('-EncodedCommand', encodePowerShellCommand(source))
   return args
+}
+
+export function writePowerShellScript(dir: string, body: string): WrittenScript {
+  fs.mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, `${randomUUID()}.ps1`)
+  fs.writeFileSync(
+    file,
+    Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, 'utf8')])
+  )
+  return { path: file, sourceLine: `. ${quotePowerShell(file)}` }
+}
+
+export function powerShellSubprocess(scriptPath: string): SubprocessLaunch {
+  return { args: ['-NoProfile', '-File', scriptPath], windowsHide: true }
+}
+
+export function powerShellDirectory(cwd: string, line: string): string {
+  return withDirectoryChange(cwd, line, quotePowerShell)
 }

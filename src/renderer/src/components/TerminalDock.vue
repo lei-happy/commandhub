@@ -6,6 +6,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { prepareTerminalPaste } from '@shared/terminalInput'
 import { errorText } from '../locales/text'
+import { isDarwin, monoFont } from '../platform'
 import { httpLinksOnLine, type TerminalCell } from '../terminal/links'
 import { useWorkspace } from '../stores/workspace'
 import Icon from './Icon.vue'
@@ -29,7 +30,17 @@ function armShortcutPaste(): void {
 }
 
 function isPasteShortcut(event: KeyboardEvent): boolean {
+  if (isDarwin()) {
+    return event.metaKey && !event.ctrlKey && !event.altKey && event.code === 'KeyV'
+  }
   return event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'KeyV'
+}
+
+function isCopyShortcut(event: KeyboardEvent): boolean {
+  if (isDarwin()) {
+    return event.metaKey && !event.ctrlKey && !event.altKey && event.code === 'KeyC'
+  }
+  return event.ctrlKey && !event.altKey && !event.metaKey && event.code === 'KeyC'
 }
 
 async function pasteClipboard(id: string): Promise<void> {
@@ -106,7 +117,7 @@ function ensure(id: string): void {
   el.className = 'term-host'
   host.value.appendChild(el)
   const term = new Terminal({
-    fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+    fontFamily: monoFont,
     fontSize: 14,
     scrollback: 5000,
     cursorBlink: true,
@@ -161,7 +172,7 @@ function ensure(id: string): void {
     if (event.type !== 'keydown') {
       return true
     }
-    const copy = event.ctrlKey && event.code === 'KeyC' && !event.altKey
+    const copy = isCopyShortcut(event)
     if (copy && (event.shiftKey || term.hasSelection())) {
       const selection = term.getSelection()
       if (selection) {

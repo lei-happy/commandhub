@@ -1,4 +1,4 @@
-export type ShellKind = 'pwsh' | 'powershell'
+export type ShellKind = 'pwsh' | 'powershell' | 'zsh'
 export type ShellChoice = 'inherit' | ShellKind
 export type CommandType = 'single' | 'script'
 export type RiskLevel = 'normal' | 'caution' | 'danger'
@@ -11,7 +11,7 @@ export type SessionState = 'starting' | 'idle' | 'running' | 'unknown' | 'exited
 export type ExecutionMode = 'fill' | 'run-session' | 'run-subprocess' | 'new-session'
 export type ExecutionStatus =
   'requested' | 'running' | 'succeeded' | 'failed' | 'unknown' | 'cancelled'
-export type HistorySource = 'psreadline' | 'execution'
+export type HistorySource = 'psreadline' | 'zsh_history' | 'execution'
 export type ImportMode = 'skip' | 'copy' | 'overwrite'
 export type SensitiveImportMode = 'all' | 'skip-sensitive' | 'redact'
 export type SortMode = 'relevance' | 'updated' | 'lastUsed' | 'useCount' | 'title'
@@ -187,6 +187,7 @@ export interface ShellDetection {
   installs: ShellInstall[]
   pwsh: string | null
   powershell: string | null
+  zsh: string | null
 }
 
 export interface AppInfo {

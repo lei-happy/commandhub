@@ -33,6 +33,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: CommandHubApi = {
+  platform: process.platform,
   projects: {
     list: (includeArchived = false): Promise<Result<Project[]>> =>
       invoke('projects:list', { includeArchived }),
@@ -63,10 +64,10 @@ const api: CommandHubApi = {
     list: (
       text: string,
       projectId: string | null,
-      source: 'psreadline' | 'execution' | 'all'
+      source: 'psreadline' | 'zsh_history' | 'execution' | 'all'
     ): Promise<Result<HistoryEntry[]>> => invoke('history:list', { text, projectId, source }),
     delete: (ids: string[]): Promise<Result<number>> => invoke('history:delete', { ids }),
-    clear: (source: 'psreadline' | 'execution' | 'all'): Promise<Result<number>> =>
+    clear: (source: 'psreadline' | 'zsh_history' | 'execution' | 'all'): Promise<Result<number>> =>
       invoke('history:clear', { source }),
     assign: (ids: string[], projectId: string | null): Promise<Result<number>> =>
       invoke('history:assign', { ids, projectId }),
@@ -77,7 +78,7 @@ const api: CommandHubApi = {
     list: (): Promise<Result<SessionInfo[]>> => invoke('terminals:list'),
     create: (input: {
       projectId: string | null
-      shell: 'pwsh' | 'powershell' | null
+      shell: 'pwsh' | 'powershell' | 'zsh' | null
       cwd: string | null
       cols: number
       rows: number
@@ -106,7 +107,7 @@ const api: CommandHubApi = {
       projectId: string | null
       sessionId: string | null
       cwdOverride: string | null
-      shell: 'inherit' | 'pwsh' | 'powershell' | null
+      shell: 'inherit' | 'pwsh' | 'powershell' | 'zsh' | null
     }): Promise<Result<ExecutionPlan>> => invoke('execution:prepare', input),
     execute: (input: {
       planId: string

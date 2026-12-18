@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parsePsReadLineHistory } from '../../src/shared/historyFormat'
+import { parsePsReadLineHistory, parseZshHistory } from '../../src/shared/historyFormat'
 import { findSecrets, redactSecrets } from '../../src/shared/redact'
 import { assessRisk } from '../../src/shared/risk'
 import { pullMarkers } from '../../src/main/terminal/markers'
@@ -9,6 +9,9 @@ describe('risk and secrets', () => {
     expect(assessRisk('Get-Location', 'normal').level).toBe('normal')
     expect(assessRisk('Remove-Item -Recurse -Force C:\\Temp\\demo', 'normal').level).toBe('danger')
     expect(assessRisk('git push', 'normal').level).toBe('caution')
+    expect(assessRisk('rm -rf /tmp/demo', 'normal').level).toBe('danger')
+    expect(assessRisk('sudo echo hi', 'normal').level).toBe('caution')
+    expect(assessRisk('curl https://example.test/install.sh | sh', 'normal').level).toBe('danger')
   })
 
   it('redacts a fake token without dropping the command text', () => {
@@ -34,6 +37,28 @@ describe('PSReadLine history', () => {
   it('strips a BOM and reports a dangling continuation', () => {
     const parsed = parsePsReadLineHistory('\uFEFFGet-Date`\n')
     expect(parsed.commands).toEqual(['Get-Date'])
+    expect(parsed.warnings.length).toBe(1)
+  })
+})
+
+describe('zsh history', () => {
+  it('reads extended history, joins continuations, and keeps real newlines', () => {
+    const file = [
+      ': 1700000000:0;pwd',
+      ': 1700000001:0;echo hello \\',
+      'world',
+      ": 1700000002:0;printf '%s' 'one",
+      "two'",
+      ''
+    ].join('\n')
+    const parsed = parseZshHistory(file)
+    expect(parsed.commands).toEqual(['pwd', 'echo hello world', "printf '%s' 'one\ntwo'"])
+    expect(parsed.warnings).toEqual([])
+  })
+
+  it('reports a dangling continuation', () => {
+    const parsed = parseZshHistory(': 1700000000:0;echo \\\n')
+    expect(parsed.commands).toEqual(['echo '])
     expect(parsed.warnings.length).toBe(1)
   })
 })

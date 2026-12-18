@@ -4,11 +4,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { OUTPUT_LIMIT, PLAN_TTL_MS } from '@shared/constants'
 import { AppError } from '@shared/errors'
-import {
-  cwdMismatchForSession,
-  modeUsesSession,
-  withDirectoryChange
-} from '@shared/executionTarget'
+import { cwdMismatchForSession, modeUsesSession } from '@shared/executionTarget'
 import { detectCommandType } from '@shared/search'
 import { assessRisk } from '@shared/risk'
 import { findSecrets, redactSecrets } from '@shared/redact'
@@ -20,9 +16,8 @@ import type {
   ShellChoice
 } from '@shared/types'
 import type { AppDatabase } from '../db/connection'
-import { quotePowerShell } from '../terminal/integration'
+import { getPlatform } from '../platform'
 import type { SessionManager } from '../terminal/sessionManager'
-import { detectShells, resolveShell } from '../terminal/shells'
 import { assertExistingDirectory, samePath } from '../paths'
 import { getCommand, recordUse } from '../services/commandService'
 import { recordExecutionHistory } from '../services/historyService'
@@ -84,12 +79,18 @@ export class ExecutionService {
     const projectId = command?.projectId ?? input.projectId
     const project = projectId ? getProject(db, projectId) : null
     const commandType = detectCommandType(body)
+    const platform = getPlatform()
     const shellChoice = input.shell ?? command?.shellType ?? 'inherit'
+    platform.assertCommandShell(shellChoice)
     const settings = getSettings(db)
-    const resolved = resolveShell(
+    const projectDefault =
+      project?.defaultShell && platform.supports(project.defaultShell)
+        ? project.defaultShell
+        : platform.hostFallback()
+    const resolved = platform.resolveShell(
       shellChoice,
-      project?.defaultShell ?? 'pwsh',
-      detectShells(),
+      projectDefault,
+      platform.detectShells(),
       settings.shellPath
     )
     const expected = input.cwdOverride || command?.cwdOverride || project?.rootPath || null
@@ -252,7 +253,7 @@ export class ExecutionService {
     let line = invocation.line
     if (changeDirectory && stored.intendedCwd) {
       assertExistingDirectory(stored.intendedCwd)
-      line = withDirectoryChange(stored.intendedCwd, line, quotePowerShell)
+      line = getPlatform().prefixDirectory(stored.intendedCwd, line)
     }
     const run = this.startRun(stored, changeDirectory ? stored.intendedCwd : session.cwd, 'running')
     this.pending.set(session.id, run)
@@ -312,12 +313,13 @@ export class ExecutionService {
   private runSubprocess(stored: StoredPlan): Promise<ExecutionResult> {
     const cwd = stored.intendedCwd ?? homeDirectory()
     assertExistingDirectory(cwd)
-    const script = writeScript(path.join(this.userData, 'tmp'), stored.body)
+    const script = getPlatform().writeScript(path.join(this.userData, 'tmp'), stored.body)
+    const launch = getPlatform().subprocessLaunch(script.path)
     const run = this.startRun(stored, cwd, 'running')
     return new Promise((resolve) => {
-      const child = spawn(stored.shellPath, ['-NoProfile', '-File', script], {
+      const child = spawn(stored.shellPath, launch.args, {
         cwd,
-        windowsHide: true,
+        windowsHide: launch.windowsHide,
         env: process.env
       })
       this.children.set(run.runId, child)
@@ -342,7 +344,7 @@ export class ExecutionService {
       })
       child.on('close', (code) => {
         this.children.delete(run.runId)
-        fs.rmSync(script, { force: true })
+        fs.rmSync(script.path, { force: true })
         const status: ExecutionStatus = code === 0 ? 'succeeded' : 'failed'
         this.finishRun(run.runId, status, code, run.started)
         resolve({
@@ -385,8 +387,8 @@ export class ExecutionService {
     if (detectCommandType(body) === 'single') {
       return { line: body.replace(/(?:\r?\n)+$/, '') }
     }
-    const script = writeScript(path.join(this.userData, 'tmp'), body)
-    return { line: `. ${quotePowerShell(script)}` }
+    const script = getPlatform().writeScript(path.join(this.userData, 'tmp'), body)
+    return { line: script.sourceLine }
   }
 
   private startRun(
@@ -453,21 +455,11 @@ function planNote(mode: ExecutionMode, commandType: 'single' | 'script'): string
     return '在独立进程执行，能得到退出码，但环境变量和工作目录的变化不会回到当前终端。'
   }
   if (commandType === 'script') {
-    return '多行脚本会写成临时文件，再在终端里用点源执行。变量会留在该会话，退出码只在集成标记返回后确认。'
+    return '多行脚本会写成临时文件，再在终端里加载执行。变量会留在该会话，退出码只在集成标记返回后确认。'
   }
   return '在当前终端执行。退出码只在会话标记返回后确认，不会把终端进程的退出码当成这条命令的结果。'
 }
 
 function homeDirectory(): string {
   return process.env.USERPROFILE || process.env.HOME || process.cwd()
-}
-
-function writeScript(dir: string, body: string): string {
-  fs.mkdirSync(dir, { recursive: true })
-  const file = path.join(dir, `${randomUUID()}.ps1`)
-  fs.writeFileSync(
-    file,
-    Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, 'utf8')])
-  )
-  return file
 }

@@ -12,7 +12,15 @@ import appIcon from './assets/app-icon.png'
 import { GENERAL_PROJECT_ID } from '@shared/constants'
 import { applyLocale, displayShellLabel, errorText } from './locales/text'
 import { useWorkspace } from './stores/workspace'
-import type { CommandInput, CommandSummary, HistoryPreview, Project } from '@shared/types'
+import type {
+  CommandInput,
+  CommandSummary,
+  HistoryPreview,
+  HistorySource,
+  Project,
+  ShellKind
+} from '@shared/types'
+import { isDarwin, modLabel, shortcutMod } from './platform'
 
 const { t, te } = useI18n()
 const store = useWorkspace()
@@ -34,7 +42,7 @@ const projectForm = reactive({
   name: '',
   description: '',
   rootPath: '' as string | null,
-  defaultShell: 'pwsh' as 'pwsh' | 'powershell',
+  defaultShell: (isDarwin() ? 'zsh' : 'pwsh') as ShellKind,
   color: '#2457c5',
   icon: ''
 })
@@ -65,14 +73,34 @@ const sortOptions = computed(() => [
   { value: 'useCount', label: t('sortUseCount') },
   { value: 'title', label: t('sortTitle') }
 ])
-const shellOptions = computed(() => [
-  { value: 'pwsh' as const, label: t('shellPwsh') },
-  { value: 'powershell' as const, label: t('shellWindows') }
-])
-const commandShellOptions = computed(() => [
-  { value: 'inherit', label: t('shellInherit') },
-  ...shellOptions.value
-])
+const shellOptions = computed(() =>
+  isDarwin()
+    ? [{ value: 'zsh' as const, label: t('shellZsh') }]
+    : [
+        { value: 'pwsh' as const, label: t('shellPwsh') },
+        { value: 'powershell' as const, label: t('shellWindows') }
+      ]
+)
+const projectShellOptions = computed(() => {
+  const options: Array<{ value: ShellKind; label: string }> = [...shellOptions.value]
+  if (!options.some((item) => item.value === projectForm.defaultShell)) {
+    options.push({
+      value: projectForm.defaultShell,
+      label: projectShellTag(projectForm.defaultShell)
+    })
+  }
+  return options
+})
+const commandShellOptions = computed(() => {
+  const options: Array<{ value: string; label: string }> = [
+    { value: 'inherit', label: t('shellInherit') },
+    ...shellOptions.value
+  ]
+  if (draft.shellType !== 'inherit' && !options.some((item) => item.value === draft.shellType)) {
+    options.push({ value: draft.shellType, label: projectShellTag(draft.shellType) })
+  }
+  return options
+})
 const riskOptions = computed(() => [
   { value: 'normal', label: t('riskNormal') },
   { value: 'caution', label: t('riskCaution') },
@@ -119,7 +147,7 @@ const shellChoice = computed({
   }
 })
 const shellChoiceOptions = computed(() => [
-  { value: '', label: t('shellAuto') },
+  { value: '', label: t(isDarwin() ? 'shellAutoMac' : 'shellAuto') },
   ...store.shells.installs.map((item) => ({
     value: item.path,
     label: displayShellLabel(item.label)
@@ -196,7 +224,8 @@ watch([() => store.query, () => store.scope, () => store.projectId, () => store.
 function onKey(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null
   const inTerminal = Boolean(target?.closest('.xterm'))
-  if (event.ctrlKey && event.key.toLowerCase() === 'k' && !inTerminal) {
+  const mod = shortcutMod(event)
+  if (mod && event.key.toLowerCase() === 'k' && !inTerminal) {
     event.preventDefault()
     store.paletteOpen = true
     paletteIndex.value = 0
@@ -204,12 +233,12 @@ function onKey(event: KeyboardEvent): void {
       searchInput.value?.focus()
     })
   }
-  if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 't') {
+  if (mod && event.shiftKey && event.key.toLowerCase() === 't') {
     event.preventDefault()
     void store.createTerminal()
   }
   if (!store.paletteOpen) {
-    if (event.ctrlKey && event.key === 'Enter' && store.detail) {
+    if (mod && event.key === 'Enter' && store.detail) {
       event.preventDefault()
       void store.prepare('run-session')
     }
@@ -231,7 +260,7 @@ function onKey(event: KeyboardEvent): void {
     }
     void store.openCommand(item.id).then(() => {
       store.paletteOpen = false
-      if (event.ctrlKey) {
+      if (shortcutMod(event)) {
         void store.prepare('run-session')
       } else {
         void store.prepare('fill')
@@ -383,7 +412,22 @@ function historyProject(item: { projectId: string | null; projectName: string | 
   return item.projectName
 }
 
-function projectShellTag(shell: 'pwsh' | 'powershell'): string {
+function historySourceLabel(source: HistorySource): string {
+  switch (source) {
+    case 'psreadline':
+      return 'PSReadLine'
+    case 'zsh_history':
+      return 'zsh'
+    case 'execution':
+      return t('historySourceWorkbench')
+    default: {
+      const neverSource: never = source
+      return neverSource
+    }
+  }
+}
+
+function projectShellTag(shell: ShellKind): string {
   const installs = store.shells.installs.filter((item) => item.kind === shell)
   const preferred = store.settings.shellPath
     ? installs.find(
@@ -394,7 +438,18 @@ function projectShellTag(shell: 'pwsh' | 'powershell'): string {
   if (label) {
     return displayShellLabel(label)
   }
-  return shell === 'pwsh' ? t('shellPwsh') : t('shellWindows')
+  switch (shell) {
+    case 'pwsh':
+      return t('shellPwsh')
+    case 'powershell':
+      return t('shellWindows')
+    case 'zsh':
+      return t('shellZsh')
+    default: {
+      const neverShell: never = shell
+      return neverShell
+    }
+  }
 }
 
 function projectLabel(
@@ -595,7 +650,7 @@ function openProjectForm(project?: Project): void {
   projectForm.name = project?.name ?? ''
   projectForm.description = project?.description ?? ''
   projectForm.rootPath = project?.rootPath ?? ''
-  projectForm.defaultShell = project?.defaultShell ?? (store.shells.pwsh ? 'pwsh' : 'powershell')
+  projectForm.defaultShell = project?.defaultShell ?? shellOptions.value[0].value
   projectForm.color = project?.color ?? '#2457c5'
   projectForm.icon = project?.icon ?? ''
   projectOpen.value = true
@@ -793,7 +848,7 @@ async function restoreBackup(): Promise<void> {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ darwin: isDarwin() }">
     <header class="titlebar">
       <div class="brand-lockup">
         <img class="app-icon" :src="appIcon" alt="" />
@@ -804,7 +859,7 @@ async function restoreBackup(): Promise<void> {
           <Icon name="search" :size="16" />
           <span>{{ t('search') }}</span>
         </span>
-        <span class="kbd">{{ t('searchHint') }}</span>
+        <span class="kbd">{{ t('searchHint', { mod: modLabel() }) }}</span>
       </button>
       <button class="text-btn settings-btn" @click="settingsOpen = !settingsOpen">
         <Icon name="settings" :size="16" />
@@ -909,42 +964,42 @@ async function restoreBackup(): Promise<void> {
                 <div class="page-title-row">
                   <h1>{{ pageTitle() }}</h1>
                   <div class="list-head">
-                  <label v-if="store.scope !== 'history'" class="search-field">
-                    <span class="sr-only">{{ t('search') }}</span>
-                    <Icon name="search" :size="16" />
-                    <input v-model="store.query" :placeholder="t('searchCommands')" />
-                  </label>
-                  <label v-else class="search-field narrow">
-                    <span class="sr-only">{{ t('searchHistory') }}</span>
-                    <Icon name="search" :size="16" />
-                    <input
-                      v-model="store.historyQuery"
-                      :placeholder="t('searchHistory')"
-                      @input="store.refreshHistory()"
+                    <label v-if="store.scope !== 'history'" class="search-field">
+                      <span class="sr-only">{{ t('search') }}</span>
+                      <Icon name="search" :size="16" />
+                      <input v-model="store.query" :placeholder="t('searchCommands')" />
+                    </label>
+                    <label v-else class="search-field narrow">
+                      <span class="sr-only">{{ t('searchHistory') }}</span>
+                      <Icon name="search" :size="16" />
+                      <input
+                        v-model="store.historyQuery"
+                        :placeholder="t('searchHistory')"
+                        @input="store.refreshHistory()"
+                      />
+                    </label>
+                    <FluentSelect
+                      v-if="store.scope !== 'history'"
+                      v-model="store.sort"
+                      :options="sortOptions"
                     />
-                  </label>
-                  <FluentSelect
-                    v-if="store.scope !== 'history'"
-                    v-model="store.sort"
-                    :options="sortOptions"
-                  />
-                  <button class="ghost" @click="newCommand">
-                    <Icon name="add" :size="16" />
-                    {{ t('newCommand') }}
-                  </button>
-                  <button v-if="store.scope === 'history'" class="ghost" @click="importHistory">
-                    <Icon name="upload" :size="16" />
-                    {{ t('importHistory') }}
-                  </button>
-                  <button
-                    v-if="store.scope === 'history'"
-                    class="danger"
-                    type="button"
-                    @click="clearHistoryOpen = true"
-                  >
-                    <Icon name="delete_sweep" :size="16" />
-                    {{ t('clearHistory') }}
-                  </button>
+                    <button class="ghost" @click="newCommand">
+                      <Icon name="add" :size="16" />
+                      {{ t('newCommand') }}
+                    </button>
+                    <button v-if="store.scope === 'history'" class="ghost" @click="importHistory">
+                      <Icon name="upload" :size="16" />
+                      {{ t('importHistory') }}
+                    </button>
+                    <button
+                      v-if="store.scope === 'history'"
+                      class="danger"
+                      type="button"
+                      @click="clearHistoryOpen = true"
+                    >
+                      <Icon name="delete_sweep" :size="16" />
+                      {{ t('clearHistory') }}
+                    </button>
                   </div>
                 </div>
                 <p class="muted">{{ pageSubtitle() }}</p>
@@ -953,7 +1008,9 @@ async function restoreBackup(): Promise<void> {
                 <div class="project-card">
                   <div class="project-facts">
                     <span class="tag">{{ projectShellTag(store.activeProject.defaultShell) }}</span>
-                    <p v-if="store.activeProject.archivedAt" class="muted">{{ t('archivedNote') }}</p>
+                    <p v-if="store.activeProject.archivedAt" class="muted">
+                      {{ t('archivedNote') }}
+                    </p>
                     <div class="project-fact">
                       <span>{{ t('description') }}</span>
                       <p>{{ store.activeProject.description || t('noDescription') }}</p>
@@ -1033,7 +1090,7 @@ async function restoreBackup(): Promise<void> {
                   <EmptyState
                     v-if="!store.historyQuery"
                     :title="t('emptyCommands')"
-                    :hint="t('emptyHistoryHint')"
+                    :hint="t(isDarwin() ? 'emptyHistoryHintMac' : 'emptyHistoryHint')"
                   />
                   <p v-else>{{ t('emptyHistorySearch') }}</p>
                 </div>
@@ -1046,11 +1103,7 @@ async function restoreBackup(): Promise<void> {
                     >
                       <div class="cmd-main">
                         <div class="cmd-title">
-                          {{
-                            item.source === 'psreadline'
-                              ? 'PSReadLine'
-                              : t('historySourceWorkbench')
-                          }}
+                          {{ historySourceLabel(item.source) }}
                           ·
                           {{ historyProject(item) }}
                         </div>
@@ -1233,14 +1286,16 @@ async function restoreBackup(): Promise<void> {
             <Icon name="terminal" :size="18" />
             <span class="palette-copy">
               <span class="cmd-title">{{ item.title }}</span>
-              <span class="muted">{{ projectLabel(item) }} · {{ t('paletteHint') }}</span>
+              <span class="muted"
+                >{{ projectLabel(item) }} · {{ t('paletteHint', { mod: modLabel() }) }}</span
+              >
               <span v-if="item.preview" class="cmd-preview mono">{{ item.preview }}</span>
             </span>
           </button>
         </div>
         <div class="palette-foot">
           <span>{{ t('paletteSelect') }}</span>
-          <span>{{ t('paletteHint') }}</span>
+          <span>{{ t('paletteHint', { mod: modLabel() }) }}</span>
           <span class="spacer" />
           <span>{{ t('paletteCount', { count: paletteItems.length }) }}</span>
         </div>
@@ -1277,7 +1332,9 @@ async function restoreBackup(): Promise<void> {
             <input
               v-model="projectForm.rootPath"
               :aria-label="t('workingDirectory')"
-              :placeholder="t('workingDirectoryPlaceholder')"
+              :placeholder="
+                t(isDarwin() ? 'workingDirectoryPlaceholderMac' : 'workingDirectoryPlaceholder')
+              "
             />
             <button class="ghost" type="button" @click="pickProjectDir">
               <Icon name="folder_open" :size="16" />
@@ -1287,7 +1344,7 @@ async function restoreBackup(): Promise<void> {
         </label>
         <label class="field"
           >{{ t('defaultShell') }}
-          <FluentSelect v-model="projectForm.defaultShell" :options="shellOptions" />
+          <FluentSelect v-model="projectForm.defaultShell" :options="projectShellOptions" />
         </label>
         <div class="field">
           <span>{{ t('color') }}</span>

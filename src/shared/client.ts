@@ -51,10 +51,10 @@ export interface CommandHubApi {
     list: (
       text: string,
       projectId: string | null,
-      source: 'psreadline' | 'execution' | 'all'
+      source: 'psreadline' | 'zsh_history' | 'execution' | 'all'
     ) => Promise<Result<HistoryEntry[]>>
     delete: (ids: string[]) => Promise<Result<number>>
-    clear: (source: 'psreadline' | 'execution' | 'all') => Promise<Result<number>>
+    clear: (source: 'psreadline' | 'zsh_history' | 'execution' | 'all') => Promise<Result<number>>
     assign: (ids: string[], projectId: string | null) => Promise<Result<number>>
     save: (id: string, title: string, projectId: string) => Promise<Result<CommandDetail>>
   }
@@ -125,6 +125,7 @@ export interface CommandHubApi {
   shell: {
     detect: () => Promise<Result<ShellDetection>>
   }
+  platform: string
   app: {
     info: () => Promise<Result<AppInfo>>
     openExternal: (url: string) => Promise<Result<boolean>>

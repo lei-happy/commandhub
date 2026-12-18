@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import fs from 'node:fs'
 import * as pty from 'node-pty'
 import { AppError } from '@shared/errors'
+import { shellDisplayName } from '@shared/platform'
 import { isBracketedPaste, ptyWriteChunks, sessionTabTitle } from '@shared/terminalInput'
 import type { SessionInfo, SessionState, ShellKind } from '@shared/types'
-import { buildShellArgs } from './integration'
+import { getPlatform } from '../platform'
 import { pullMarkers } from './markers'
 
 interface LiveSession {
@@ -20,6 +22,7 @@ interface LiveSession {
   title: string
   startedAt: string
   pty: pty.IPty | null
+  cleanupPath: string | null
   buffer: string
   pendingBytes: number
   paused: boolean
@@ -27,6 +30,10 @@ interface LiveSession {
 
 export class SessionManager extends EventEmitter {
   private readonly sessions = new Map<string, LiveSession>()
+
+  constructor(private readonly userData: string) {
+    super()
+  }
 
   list(): SessionInfo[] {
     return [...this.sessions.values()].map((session) => this.snapshot(session))
@@ -49,8 +56,7 @@ export class SessionManager extends EventEmitter {
     title?: string
   }): SessionInfo {
     const id = randomUUID()
-    const shellName =
-      input.shellLabel ?? (input.shell === 'pwsh' ? 'PowerShell 7' : 'Windows PowerShell')
+    const shellName = input.shellLabel ?? shellDisplayName(input.shell)
     const title = sessionTabTitle(input.title, `${shellName} · ${input.projectName}`)
     const session: LiveSession = {
       id,
@@ -65,24 +71,33 @@ export class SessionManager extends EventEmitter {
       title,
       startedAt: new Date().toISOString(),
       pty: null,
+      cleanupPath: null,
       buffer: '',
       pendingBytes: 0,
       paused: false
     }
     try {
-      const args = buildShellArgs(input.shell, input.cwd, input.noProfile)
-      session.pty = pty.spawn(input.shellPath, args, {
+      const launch = getPlatform().launchSession({
+        shell: input.shell,
+        shellPath: input.shellPath,
+        cwd: input.cwd,
+        noProfile: input.noProfile,
+        userData: this.userData
+      })
+      session.cleanupPath = launch.cleanupPath
+      session.pty = pty.spawn(input.shellPath, launch.args, {
         name: 'xterm-256color',
         cols: input.cols,
         rows: input.rows,
-        cwd: input.cwd,
-        env: shellEnvironment(),
-        useConpty: true
+        cwd: launch.cwd,
+        env: { ...shellEnvironment(), ...launch.env },
+        useConpty: launch.useConpty
       })
       session.pty.onData((data) => this.onData(session, data))
       session.pty.onExit(({ exitCode }) => {
         session.state = 'exited'
         session.exitCode = exitCode
+        removeSessionFiles(session)
         if (!this.sessions.has(session.id)) {
           return
         }
@@ -91,6 +106,7 @@ export class SessionManager extends EventEmitter {
       })
     } catch {
       session.state = 'failed'
+      removeSessionFiles(session)
     }
     this.sessions.set(id, session)
     this.emit('status', this.snapshot(session))
@@ -140,6 +156,7 @@ export class SessionManager extends EventEmitter {
     } catch {
       session.state = 'exited'
     }
+    removeSessionFiles(session)
     this.emit('exit', { sessionId: id, exitCode: session.exitCode })
   }
 
@@ -202,6 +219,7 @@ export class SessionManager extends EventEmitter {
       } catch {
         // 进程可能已经退出。
       }
+      removeSessionFiles(session)
     }
   }
 
@@ -281,6 +299,19 @@ export class SessionManager extends EventEmitter {
       title: session.title,
       startedAt: session.startedAt
     }
+  }
+}
+
+function removeSessionFiles(session: LiveSession): void {
+  if (!session.cleanupPath) {
+    return
+  }
+  const target = session.cleanupPath
+  session.cleanupPath = null
+  try {
+    fs.rmSync(target, { recursive: true, force: true })
+  } catch {
+    // 退出中的进程可能还占着这个临时目录。
   }
 }
 

@@ -126,6 +126,9 @@ p {
 .titlebar .search-btn {
   -webkit-app-region: no-drag;
 }
+.app.darwin .titlebar {
+  padding: 0 16px 0 78px;
+}
 .brand-lockup {
   display: flex;
   align-items: center;

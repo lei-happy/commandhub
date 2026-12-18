@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { JSON_IMPORT_LIMIT_BYTES, SCHEMA_VERSION } from '@shared/constants'
 import { AppError } from '@shared/errors'
+import { parseHistorySource, parseShellKind } from '@shared/platform'
 import type { ImportMode, TransferPreview } from '@shared/types'
 import type { AppDatabase } from '../db/connection'
 
@@ -125,7 +126,7 @@ export function importJson(
         text(row, 'name', '未命名项目'),
         text(row, 'description'),
         text(row, 'root_path') || null,
-        text(row, 'default_shell', 'pwsh') === 'powershell' ? 'powershell' : 'pwsh',
+        parseShellKind(text(row, 'default_shell', 'pwsh'), 'pwsh'),
         /^#[0-9a-fA-F]{6}$/.test(text(row, 'color')) ? text(row, 'color') : '#3d6fbd',
         text(row, 'icon').slice(0, 8),
         text(row, 'kind') === 'general' ? 'general' : 'project',
@@ -187,7 +188,7 @@ export function importJson(
         text(row, 'description'),
         body,
         text(row, 'command_type') === 'script' ? 'script' : 'single',
-        ['inherit', 'pwsh', 'powershell'].includes(text(row, 'shell_type'))
+        ['inherit', 'pwsh', 'powershell', 'zsh'].includes(text(row, 'shell_type'))
           ? text(row, 'shell_type')
           : 'inherit',
         text(row, 'cwd_override') || null,
@@ -245,7 +246,7 @@ export function importJson(
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           mode === 'copy' ? randomUUID() : id,
-          text(row, 'source') === 'execution' ? 'execution' : 'psreadline',
+          parseHistorySource(text(row, 'source')),
           text(row, 'source_id') || null,
           text(row, 'fingerprint', randomUUID()),
           text(row, 'body'),

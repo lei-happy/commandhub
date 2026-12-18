@@ -18,12 +18,12 @@ const RULES: readonly RiskRule[] = [
     level: 'danger'
   },
   {
-    re: /\bformat-volume\b|\bclear-disk\b|\bclear-partition\b|\bdiskpart\b/i,
+    re: /\bformat-volume\b|\bclear-disk\b|\bclear-partition\b|\bdiskpart\b|\bdiskutil\s+erase\b|\bdd\b[^\n]{0,160}\bof=\/dev\//i,
     reason: 'risk.disk',
     level: 'danger'
   },
   {
-    re: /\b(stop-computer|restart-computer)\b|\bshutdown(\.exe)?\b/i,
+    re: /\b(stop-computer|restart-computer)\b|\bshutdown(\.exe)?\b|\b(reboot|halt|poweroff)\b/i,
     reason: 'risk.shutdown',
     level: 'danger'
   },
@@ -38,13 +38,18 @@ const RULES: readonly RiskRule[] = [
     level: 'danger'
   },
   {
-    re: /\binvoke-expression\b|\biex\b|\bdownloadstring\b|\biwr\b[^\n]{0,120}\|\s*iex\b/i,
+    re: /\binvoke-expression\b|\biex\b|\bdownloadstring\b|\biwr\b[^\n]{0,120}\|\s*iex\b|\b(curl|wget)\b[^\n]{0,240}\|\s*(sudo\s+)?(ba)?sh\b/i,
     reason: 'risk.dynamicExec',
     level: 'danger'
   },
   {
     re: /\bset-executionpolicy\b/i,
     reason: 'risk.executionPolicy',
+    level: 'caution'
+  },
+  {
+    re: /\bsudo\b/i,
+    reason: 'risk.sudo',
     level: 'caution'
   },
   {

@@ -12,7 +12,11 @@ export function createTray(
   const tray = new Tray(image.isEmpty() ? image : image.resize({ width: 16, height: 16 }))
   tray.setToolTip('CommandHub')
   applyTrayLocale(tray, locale, getWindow, quit)
-  tray.on('double-click', () => showWindow(getWindow))
+  if (process.platform === 'darwin') {
+    tray.on('click', () => showWindow(getWindow))
+  } else {
+    tray.on('double-click', () => showWindow(getWindow))
+  }
   return tray
 }
 
@@ -55,9 +59,16 @@ export function showWindow(getWindow: () => BrowserWindow | null): void {
 }
 
 function iconPath(): string {
-  const packaged = join(process.resourcesPath, 'icon.ico')
-  if (existsSync(packaged)) {
-    return packaged
+  const names = process.platform === 'darwin' ? ['icon.png', 'icon.icns'] : ['icon.ico']
+  for (const name of names) {
+    const packaged = join(process.resourcesPath, name)
+    if (existsSync(packaged)) {
+      return packaged
+    }
+    const dev = join(app.getAppPath(), 'build', name)
+    if (existsSync(dev)) {
+      return dev
+    }
   }
   return join(app.getAppPath(), 'build', 'icon.ico')
 }

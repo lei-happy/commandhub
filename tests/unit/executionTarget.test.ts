@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { samePath } from '../../src/main/paths'
-import { quotePowerShell } from '../../src/main/terminal/integration'
+import { quotePowerShell } from '../../src/main/platform/win32/integration'
 import {
   cwdMismatchForSession,
   modeUsesSession,

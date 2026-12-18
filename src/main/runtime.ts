@@ -33,9 +33,11 @@ app.whenReady().then(async () => {
     logInfo('smoke_finished', {
       sqlite: report.sqlite,
       pwsh: report.pwsh,
-      powershell: report.powershell
+      powershell: report.powershell,
+      zsh: report.zsh
     })
-    const code = report.sqlite && (report.pwsh || report.powershell) ? 0 : 1
+    const shellOk = process.platform === 'darwin' ? report.zsh : report.pwsh || report.powershell
+    const code = report.sqlite && shellOk ? 0 : 1
     app.exit(code)
     process.exit(code)
   }
@@ -56,7 +58,7 @@ app.whenReady().then(async () => {
   })
 
   database = openDatabase(databasePath(userData))
-  sessions = new SessionManager()
+  sessions = new SessionManager(userData)
   const execution = new ExecutionService(sessions, userData, () => {
     if (!database) {
       throw new Error('database closed')

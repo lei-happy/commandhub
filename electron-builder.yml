@@ -34,8 +34,25 @@ nsis:
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
+mac:
+  icon: build/icon.icns
+  category: public.app-category.developer-tools
+  identity: null
+  gatekeeperAssess: false
+  hardenedRuntime: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  artifactName: CommandHub-${version}-arm64.${ext}
+  target:
+    - target: dmg
+      arch:
+        - arm64
 extraResources:
   - from: build/icon.ico
     to: icon.ico
+  - from: build/icon.icns
+    to: icon.icns
+  - from: build/icon.png
+    to: icon.png
 npmRebuild: false
 asar: true

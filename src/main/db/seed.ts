@@ -3,7 +3,7 @@ import { GENERAL_PROJECT_ID } from '@shared/constants'
 import { normalizeText } from '@shared/search'
 import type { AppDatabase } from './connection'
 
-const SAMPLES = [
+const POWERSHELL_SAMPLES = [
   {
     title: '查看当前目录',
     body: 'Get-Location',
@@ -24,6 +24,31 @@ const SAMPLES = [
   }
 ] as const
 
+const ZSH_SAMPLES = [
+  {
+    title: '查看当前目录',
+    body: 'pwd',
+    description: '示例命令，不会自动执行。',
+    tags: ['示例', '目录']
+  },
+  {
+    title: '查看当前时间',
+    body: 'date',
+    description: '示例命令，不会自动执行。',
+    tags: ['示例', '时间']
+  },
+  {
+    title: '查看 Git 状态',
+    body: 'git status',
+    description: '示例命令，仅适用于 Git 仓库，不会自动执行。',
+    tags: ['示例', 'git']
+  }
+] as const
+
+function samples(): typeof POWERSHELL_SAMPLES | typeof ZSH_SAMPLES {
+  return process.platform === 'darwin' ? ZSH_SAMPLES : POWERSHELL_SAMPLES
+}
+
 export function seedIfEmpty(db: AppDatabase): void {
   const now = new Date().toISOString()
   const existingGeneral = db.prepare('SELECT id FROM projects WHERE id = ?').get(GENERAL_PROJECT_ID)
@@ -31,8 +56,15 @@ export function seedIfEmpty(db: AppDatabase): void {
     db.prepare(
       `INSERT INTO projects (
         id, name, description, root_path, default_shell, color, icon, kind, sort_order, archived_at, created_at, updated_at
-      ) VALUES (?, ?, ?, NULL, 'pwsh', '#3d6fbd', '', 'general', -1, NULL, ?, ?)`
-    ).run(GENERAL_PROJECT_ID, '通用命令', '不绑定工作目录的命令', now, now)
+      ) VALUES (?, ?, ?, NULL, ?, '#3d6fbd', '', 'general', -1, NULL, ?, ?)`
+    ).run(
+      GENERAL_PROJECT_ID,
+      '通用命令',
+      '不绑定工作目录的命令',
+      process.platform === 'darwin' ? 'zsh' : 'pwsh',
+      now,
+      now
+    )
   }
 
   const commandCount = db.prepare('SELECT COUNT(*) AS count FROM commands').get() as {
@@ -55,7 +87,7 @@ export function seedIfEmpty(db: AppDatabase): void {
   const findTag = db.prepare('SELECT id FROM tags WHERE name = ?')
   const link = db.prepare('INSERT INTO command_tags (command_id, tag_id) VALUES (?, ?)')
   const seed = db.transaction(() => {
-    for (const sample of SAMPLES) {
+    for (const sample of samples()) {
       const id = randomUUID()
       const titleNorm = normalizeText(sample.title)
       const metaNorm = normalizeText([sample.description, '通用命令', ...sample.tags].join('\n'))

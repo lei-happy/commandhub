@@ -19,6 +19,7 @@ import type {
 } from '@shared/types'
 import { i18n } from '../locales/i18n'
 import { displayShellLabel, errorText } from '../locales/text'
+import { isDarwin } from '../platform'
 
 const defaultSettings: Settings = {
   theme: 'system',
@@ -45,7 +46,7 @@ export const useWorkspace = defineStore('workspace', () => {
   const activeSessionId = ref<string | null>(null)
   const settings = ref<Settings>({ ...defaultSettings })
   const info = ref<AppInfo | null>(null)
-  const shells = ref<ShellDetection>({ installs: [], pwsh: null, powershell: null })
+  const shells = ref<ShellDetection>({ installs: [], pwsh: null, powershell: null, zsh: null })
   const history = ref<HistoryEntry[]>([])
   const historyQuery = ref('')
   const paletteOpen = ref(false)
@@ -75,10 +76,14 @@ export const useWorkspace = defineStore('workspace', () => {
     if (selected) {
       return displayShellLabel(selected.label)
     }
+    const preferredKind = isDarwin() ? 'zsh' : 'pwsh'
     const fallback =
-      installs.find((item) => item.kind === 'pwsh')?.label ??
-      installs.find((item) => item.kind === 'powershell')?.label
-    return fallback ? displayShellLabel(fallback) : i18n.global.t('shellMissing')
+      installs.find((item) => item.kind === preferredKind)?.label ??
+      installs.find((item) => item.kind === 'powershell')?.label ??
+      installs[0]?.label
+    return fallback
+      ? displayShellLabel(fallback)
+      : i18n.global.t(isDarwin() ? 'shellMissingMac' : 'shellMissing')
   })
 
   async function boot(): Promise<void> {
@@ -121,7 +126,9 @@ export const useWorkspace = defineStore('workspace', () => {
       sort: sort.value,
       includeArchived:
         scope.value === 'project' &&
-        projects.value.some((project) => project.id === projectId.value && project.archivedAt !== null)
+        projects.value.some(
+          (project) => project.id === projectId.value && project.archivedAt !== null
+        )
     }
     const result = await window.commandhub.commands.search(search)
     if (!result.ok) {

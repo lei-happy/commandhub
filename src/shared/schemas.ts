@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-const shellKind = z.enum(['pwsh', 'powershell'])
-const shellChoice = z.enum(['inherit', 'pwsh', 'powershell'])
+const shellKind = z.enum(['pwsh', 'powershell', 'zsh'])
+const shellChoice = z.enum(['inherit', 'pwsh', 'powershell', 'zsh'])
 const riskLevel = z.enum(['normal', 'caution', 'danger'])
 const id = z.string().uuid()
 
@@ -46,7 +46,7 @@ export const searchQuerySchema = z.object({
 export const historyListSchema = z.object({
   text: z.string().max(200).default(''),
   projectId: id.nullable().optional(),
-  source: z.enum(['psreadline', 'execution', 'all']).default('all')
+  source: z.enum(['psreadline', 'zsh_history', 'execution', 'all']).default('all')
 })
 
 export const historyImportSchema = z.object({
@@ -116,7 +116,7 @@ export const settingsSchema = z.object({
   theme: z.enum(['system', 'light', 'dark']),
   terminalTheme: z.enum(['dark', 'light']),
   noProfile: z.boolean(),
-  preferredShell: z.enum(['auto', 'pwsh', 'powershell']),
+  preferredShell: z.enum(['auto', 'pwsh', 'powershell', 'zsh']),
   shellPath: z
     .string()
     .max(1024)
