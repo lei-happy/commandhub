@@ -1,0 +1,9 @@
+{
+  "version": "0.2.3",
+  "htmlUrl": "https://github.com/lei-happy/commandhub/releases/tag/v0.2.3",
+  "windows": {
+    "name": "CommandHub-Setup-0.2.3-x64.exe",
+    "browser_download_url": "https://github.com/lei-happy/commandhub/releases/download/v0.2.3/CommandHub-Setup-0.2.3-x64.exe"
+  },
+  "mac": null
+}

@@ -20,7 +20,10 @@
     "test:e2e": "playwright test",
     "smoke": "electron-vite build && electron ./out/main/index.js --smoke",
     "dist:win": "npm run build && electron-builder --win --x64",
-    "dist:mac": "npm run build && electron-builder --mac --arm64"
+    "dist:mac": "npm run build && electron-builder --mac --arm64",
+    "site:dev": "vite --config website/vite.config.mjs",
+    "site:build": "node website/scripts/update-release.mjs && vite build --config website/vite.config.mjs",
+    "site:preview": "vite preview --config website/vite.config.mjs"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^4.0.0",

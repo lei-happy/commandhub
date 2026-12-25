@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CommandHub — Find, reuse, and run your commands</title>
+    <meta
+      name="description"
+      content="Local command library for Windows and Apple silicon Macs. Search, then send to a real terminal."
+    />
+    <meta name="theme-color" content="#07090d" />
+    <link rel="icon" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:title" content="CommandHub" />
+    <meta property="og:description" content="Find, reuse, and run your commands." />
+    <meta property="og:image" content="./icon.png" />
+    <meta property="og:type" content="website" />
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content" data-i18n="skip">Skip to content</a>
+    <div class="aurora" aria-hidden="true"></div>
+
+    <header class="nav-shell">
+      <nav class="nav glass" aria-label="CommandHub">
+        <a class="brand" href="#top">
+          <img src="/icon.png" width="32" height="32" alt="" />
+          <span>CommandHub</span>
+        </a>
+        <div class="nav-links">
+          <a href="#features" data-i18n="navFeatures">Features</a>
+          <a href="#download" data-i18n="navDownload">Download</a>
+          <a href="https://github.com/lei-happy/commandhub" rel="noreferrer" data-i18n="navGithub"
+            >GitHub</a
+          >
+        </div>
+        <div class="lang" role="group" aria-label="Language">
+          <button type="button" data-lang="zh" aria-pressed="false" data-i18n="langZh">中文</button>
+          <button type="button" data-lang="en" aria-pressed="true" data-i18n="langEn">EN</button>
+        </div>
+      </nav>
+    </header>
+
+    <main id="content">
+      <section class="hero" id="top">
+        <div class="hero-copy">
+          <h1 data-i18n="heroTitle">Find, reuse, and run your commands.</h1>
+          <p class="lead" data-i18n="heroLead">A local library, search, and a real terminal.</p>
+          <div class="hero-actions">
+            <a class="btn primary" href="#download" data-download="hero" data-i18n="heroDownload"
+              >Download</a
+            >
+            <a
+              class="btn ghost"
+              href="https://github.com/lei-happy/commandhub"
+              rel="noreferrer"
+              data-i18n="heroGithub"
+              >GitHub</a
+            >
+          </div>
+          <p class="hero-note" data-i18n="heroNote">
+            Free. No account. Windows 11 and Apple silicon.
+          </p>
+        </div>
+
+        <figure class="hero-shot glass">
+          <img
+            src="/screenshots/workbench.png"
+            alt="CommandHub workbench"
+            data-i18n-alt="shotWorkbench"
+            width="1360"
+            height="860"
+          />
+        </figure>
+      </section>
+
+      <section class="values" aria-labelledby="values-title">
+        <h2 id="values-title" class="sr-only">Why CommandHub</h2>
+        <article>
+          <h3 data-i18n="valueLocalTitle">Stays on this computer</h3>
+          <p data-i18n="valueLocalBody">No account. Nothing uploaded.</p>
+        </article>
+        <article>
+          <h3 data-i18n="valueProjectTitle">One library per project</h3>
+          <p data-i18n="valueProjectBody">Folder, shell, and commands stay together.</p>
+        </article>
+        <article>
+          <h3 data-i18n="valueControlTitle">Insert first</h3>
+          <p data-i18n="valueControlBody">Enter is not pressed until you confirm.</p>
+        </article>
+      </section>
+
+      <section class="features" id="features">
+        <div class="section-head">
+          <h2 data-i18n="featuresTitle">Search, save, run</h2>
+          <p data-i18n="featuresLead">For Git, Docker, Node.js, and Python.</p>
+        </div>
+
+        <article class="feature-row">
+          <div class="feature-copy">
+            <h3 data-i18n="featureSearchTitle">Ctrl+K / Cmd+K</h3>
+            <p data-i18n="featureSearchBody">Titles, tags, projects, and command text.</p>
+            <h3 data-i18n="featureLibraryTitle">Saved as written</h3>
+            <p data-i18n="featureLibraryBody">Any title language. Command text is not rewritten.</p>
+          </div>
+          <figure class="feature-shot glass">
+            <img
+              src="/screenshots/search.png"
+              alt="CommandHub search"
+              data-i18n-alt="shotSearch"
+              width="1360"
+              height="860"
+            />
+          </figure>
+        </article>
+
+        <article class="feature-row reverse">
+          <div class="feature-copy">
+            <h3 data-i18n="featureTermTitle">Real PowerShell and zsh</h3>
+            <p data-i18n="featureTermBody">Windows uses PowerShell. Mac uses /bin/zsh.</p>
+            <h3 data-i18n="featureShellTitle">No shell translation</h3>
+            <p data-i18n="featureShellBody">PowerShell stays PowerShell. zsh stays zsh.</p>
+          </div>
+          <figure class="feature-shot glass">
+            <img
+              src="/screenshots/terminal.png"
+              alt="CommandHub terminal"
+              data-i18n-alt="shotTerminal"
+              width="1360"
+              height="860"
+            />
+          </figure>
+        </article>
+
+        <div class="feature-notes glass">
+          <div>
+            <h3 data-i18n="featureHistoryTitle">Import shell history</h3>
+            <p data-i18n="featureHistoryBody">Preview first. Skip or redact secrets.</p>
+          </div>
+          <div>
+            <h3 data-i18n="featureBackupTitle">Backup and JSON</h3>
+            <p data-i18n="featureBackupBody">Restore the database, or export projects and commands.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="trust">
+        <div class="section-head">
+          <h2 data-i18n="trustTitle">What it will not do</h2>
+          <p data-i18n="trustLead">Only terminals it opened.</p>
+        </div>
+        <ul class="trust-list">
+          <li data-i18n="trust1">No typing into Windows Terminal, Terminal.app, or an IDE.</li>
+          <li data-i18n="trust2">No changes to profile, execution policy, UAC, or zshrc.</li>
+          <li data-i18n="trust3">No auto-run if the terminal is busy or the folder differs.</li>
+          <li data-i18n="trust4">Dangerous commands ask again. This is not a sandbox.</li>
+        </ul>
+      </section>
+
+      <section class="download" id="download">
+        <div class="section-head">
+          <h2 data-i18n="downloadTitle">Download</h2>
+          <p data-i18n="downloadLead">From GitHub Releases.</p>
+          <p class="version-line">
+            <span data-i18n="versionLabel">Latest</span>
+            <strong data-release-version>GitHub Releases</strong>
+          </p>
+        </div>
+
+        <div class="download-grid">
+          <article class="platform glass">
+            <h3 data-i18n="winName">Windows</h3>
+            <p data-i18n="winReq">Windows 11 x64. Current user. No admin.</p>
+            <a
+              class="btn primary"
+              href="https://github.com/lei-happy/commandhub/releases"
+              data-download="windows"
+              data-i18n="downloadWin"
+              >Download .exe</a
+            >
+          </article>
+          <article class="platform glass">
+            <h3 data-i18n="macName">macOS</h3>
+            <p data-i18n="macReq">Apple silicon only. No Intel build.</p>
+            <p class="pending" data-mac-pending hidden data-i18n="macPending">
+              No macOS package on the latest release yet.
+            </p>
+            <a
+              class="btn primary"
+              href="https://github.com/lei-happy/commandhub/releases"
+              data-download="mac"
+              data-i18n="downloadMac"
+              >Download .dmg</a
+            >
+          </article>
+        </div>
+
+        <aside class="unsigned glass">
+          <h3 data-i18n="unsignedTitle">Unsigned</h3>
+          <p data-i18n="unsignedBody">
+            SmartScreen or Gatekeeper may warn. Do not turn system protection off.
+          </p>
+          <a
+            href="https://github.com/lei-happy/commandhub/releases"
+            rel="noreferrer"
+            data-i18n="allReleases"
+            >All releases</a
+          >
+        </aside>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-brand">
+        <img src="/icon.png" width="28" height="28" alt="" />
+        <div>
+          <strong>CommandHub</strong>
+          <p data-i18n="footerTag">Local commands. Real terminal.</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/lei-happy/commandhub" rel="noreferrer" data-i18n="footerGithub"
+          >GitHub</a
+        >
+        <a
+          href="https://github.com/lei-happy/commandhub/releases"
+          rel="noreferrer"
+          data-i18n="footerReleases"
+          >Releases</a
+        >
+        <a
+          href="https://github.com/lei-happy/commandhub/issues"
+          rel="noreferrer"
+          data-i18n="footerIssues"
+          >Issues</a
+        >
+        <a
+          href="https://github.com/lei-happy/commandhub/blob/main/LICENSE"
+          rel="noreferrer"
+          data-i18n="footerLicense"
+          >MIT</a
+        >
+      </div>
+    </footer>
+  </body>
+</html>
