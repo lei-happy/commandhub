@@ -30,8 +30,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+      - name: Install Vite for the static site
+        run: npm install vite@8.4.2 --ignore-scripts --no-audit --no-fund --no-save
       - run: npm run site:build
       - uses: actions/upload-pages-artifact@v3
         with:
